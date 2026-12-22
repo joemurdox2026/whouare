@@ -1,14 +1,14 @@
-# who_u_are
+# whouare
 
-Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk menganalisis wajah atau benda secara **100% offline (on-device)**:
+Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk menganalisis wajah atau benda secara **100% offline (on-device)** dengan **penguncian hasil otomatis** (tidak perlu menekan tombol):
 
 1. **Mode Wajah** (saat wajah terdeteksi):
-   - **Umur** (estimasi rentang usia visual)
-   - **Jenis Kelamin** (estimasi visual)
-   - **Mood** (Senang, Cukup Senang, Netral, Kurang Bersemangat, Mengantuk / Berkedip)
+   - **Umur** (median dari beberapa frame agar stabil)
+   - **Jenis Kelamin** (voting mayoritas agar stabil)
+   - **Mood** (voting mayoritas: Senang, Cukup Senang, Netral, Kurang Bersemangat, Mengantuk / Berkedip)
 2. **Mode Benda & Teks** (otomatis aktif saat bukan wajah):
-   - **Kategori Benda** (Mobil, Sepeda Motor, Buku, Buku Tulis, Laptop, dll.) melalui **ML Kit Image Labeling** offline
-   - **Merek / Model Kendaraan** (contoh: *BYD Atto 1*, *Honda PCX*, *Yamaha NMAX*, dll.) saat emblem/teks terlihat di kamera melalui **ML Kit Text Recognition (OCR)** offline
+   - **Kategori Benda** (Mobil, Sepeda Motor, Remote Kontrol, Buku, Buku Tulis, Laptop, dll.) melalui **ML Kit Image Labeling** offline
+   - **Merek / Model Kendaraan** (contoh: *BYD Atto 1*, *Honda PCX*, *Yamaha NMAX*, dll.) & **Remote Kontrol TV/AC** melalui **ML Kit Text Recognition (OCR)** offline
    - **Detail Buku / Buku Tulis** (ekstraksi heuristik **Judul**, **Penulis**, dan **Penerbit** dari teks sampul/halaman)
 
 ## Privasi & Tanpa Penyimpanan Data

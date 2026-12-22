@@ -22,9 +22,11 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -53,21 +55,22 @@ import kotlin.math.roundToInt
 @Composable
 fun ResultCard(
     result: FaceAnalysisResult,
-    isPaused: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isObserving = result.mode != ScanMode.SEARCHING && !result.isLocked
+
     val headerTitle = when {
-        isPaused && result.mode == ScanMode.FACE -> "Wajah (Dijeda)"
-        isPaused && result.mode == ScanMode.OBJECT -> "Benda / Teks (Dijeda)"
-        isPaused -> "Hasil Sementara (Dijeda)"
-        result.mode == ScanMode.FACE -> "Wajah Terdeteksi"
-        result.mode == ScanMode.OBJECT -> "Benda / Teks Terdeteksi"
+        result.isLocked && result.mode == ScanMode.FACE -> "Wajah • Hasil Pasti"
+        result.isLocked && result.mode == ScanMode.OBJECT -> "Benda • Hasil Pasti"
+        isObserving && result.mode == ScanMode.FACE -> "Mengamati Wajah..."
+        isObserving && result.mode == ScanMode.OBJECT -> "Mengamati Benda..."
         else -> "Arahkan ke Wajah atau Benda"
     }
 
-    val headerColor = when (result.mode) {
-        ScanMode.FACE, ScanMode.OBJECT -> AccentCyan
-        ScanMode.SEARCHING -> TextSecondary
+    val headerColor = when {
+        result.isLocked -> AccentEmerald
+        isObserving -> AccentCyan
+        else -> TextSecondary
     }
 
     Column(
@@ -75,7 +78,11 @@ fun ResultCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(SurfaceDark.copy(alpha = 0.94f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+            .border(
+                width = 1.dp,
+                color = if (result.isLocked) AccentEmerald.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(24.dp)
+            )
             .padding(16.dp)
     ) {
         Row(
@@ -83,12 +90,23 @@ fun ResultCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = headerTitle,
-                color = headerColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (result.isLocked) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = AccentEmerald,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = headerTitle,
+                    color = headerColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -113,12 +131,49 @@ fun ResultCard(
             }
         }
 
+        if (isObserving) {
+            Spacer(modifier = Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { result.stabilityProgress.coerceIn(0.05f, 1f) },
+                color = AccentCyan,
+                trackColor = SurfaceElevated,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
 
-        when (result.mode) {
-            ScanMode.OBJECT -> ObjectResultContent(result.objectResult)
-            ScanMode.FACE, ScanMode.SEARCHING -> FaceResultContent(result)
+        when {
+            result.mode == ScanMode.OBJECT && result.isLocked -> ObjectResultContent(result.objectResult)
+            result.mode == ScanMode.FACE && result.isLocked -> FaceResultContent(result)
+            isObserving -> ObservingPlaceholder(mode = result.mode)
+            else -> FaceResultContent(result)
         }
+    }
+}
+
+@Composable
+private fun ObservingPlaceholder(mode: ScanMode) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceElevated)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = if (mode == ScanMode.FACE) {
+                "Tahan sebentar agar kamera mengunci perkiraan umur, jenis kelamin, dan mood..."
+            } else {
+                "Tahan sebentar agar kamera mengunci hasil benda / teks yang paling pasti..."
+            },
+            color = TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
     }
 }
 

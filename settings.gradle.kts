@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "who_u_are"
+rootProject.name = "whouare"
 include(":app")

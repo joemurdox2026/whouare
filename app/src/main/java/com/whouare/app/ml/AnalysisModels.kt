@@ -96,5 +96,7 @@ data class FaceAnalysisResult(
     val age: AgeResult = AgeResult(modelAvailable = false),
     val gender: GenderResult = GenderResult(GenderLabel.UNKNOWN, modelAvailable = false),
     val mood: MoodResult = MoodResult(MoodType.UNKNOWN),
-    val objectResult: ObjectAnalysisResult? = null
+    val objectResult: ObjectAnalysisResult? = null,
+    val isLocked: Boolean = false,
+    val stabilityProgress: Float = 0f
 )

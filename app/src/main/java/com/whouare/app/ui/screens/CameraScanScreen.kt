@@ -28,9 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -61,6 +58,7 @@ import androidx.core.content.ContextCompat
 import com.whouare.app.R
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.FaceAnalyzer
+import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ui.components.FaceOverlay
 import com.whouare.app.ui.components.ResultCard
 import com.whouare.app.ui.theme.AccentCyan
@@ -112,11 +110,10 @@ private fun ActiveCameraContent() {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var useFrontCamera by remember { mutableStateOf(true) }
-    var isPaused by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
+    val stabilizer = remember { ResultStabilizer() }
 
     val currentFrontCamera by rememberUpdatedState(useFrontCamera)
-    val currentPaused by rememberUpdatedState(isPaused)
 
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -131,12 +128,10 @@ private fun ActiveCameraContent() {
         FaceAnalyzer(
             context = context,
             isFrontCameraProvider = { currentFrontCamera },
-            isPausedProvider = { currentPaused },
-            onResult = { result ->
+            isPausedProvider = { false },
+            onResult = { rawResult ->
                 mainExecutor.execute {
-                    if (!currentPaused) {
-                        analysisResult = result
-                    }
+                    analysisResult = stabilizer.update(rawResult)
                 }
             }
         )
@@ -145,6 +140,7 @@ private fun ActiveCameraContent() {
     DisposableEffect(Unit) {
         onDispose {
             // Hapus hasil dari memori saat layar ditutup
+            stabilizer.reset()
             analysisResult = FaceAnalysisResult()
             faceAnalyzer.close()
             analysisExecutor.shutdown()
@@ -203,7 +199,8 @@ private fun ActiveCameraContent() {
         )
 
         FaceOverlay(
-            boundingBox = if (analysisResult.faceDetected) analysisResult.boundingBox else null
+            boundingBox = if (analysisResult.faceDetected) analysisResult.boundingBox else null,
+            color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
         // Header bar
@@ -240,80 +237,53 @@ private fun ActiveCameraContent() {
                 }
             }
 
-            IconButton(
-                onClick = { useFrontCamera = !useFrontCamera },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(SurfaceDark.copy(alpha = 0.78f))
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Cameraswitch,
-                    contentDescription = "Ganti Kamera",
-                    tint = TextPrimary
-                )
-            }
-        }
-
-        // Bottom result card & controls
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ResultCard(
-                result = analysisResult,
-                isPaused = isPaused
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = { isPaused = !isPaused },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isPaused) AccentEmerald else AccentCyan,
-                        contentColor = BgDark
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isPaused) "Lanjut Scan" else "Bekukan Hasil",
-                        fontWeight = FontWeight.Bold
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (analysisResult.isLocked) {
+                    IconButton(
+                        onClick = {
+                            stabilizer.reset()
+                            analysisResult = FaceAnalysisResult()
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SurfaceDark.copy(alpha = 0.78f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Pindai Ulang",
+                            tint = AccentCyan
+                        )
+                    }
                 }
 
                 IconButton(
                     onClick = {
-                        // Bersihkan hasil sementara dari memori
+                        stabilizer.reset()
                         analysisResult = FaceAnalysisResult()
-                        isPaused = false
+                        useFrontCamera = !useFrontCamera
                     },
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceDark.copy(alpha = 0.9f))
+                        .clip(CircleShape)
+                        .background(SurfaceDark.copy(alpha = 0.78f))
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Hapus Hasil Sementara",
-                        tint = Color.White
+                        imageVector = Icons.Rounded.Cameraswitch,
+                        contentDescription = "Ganti Kamera",
+                        tint = TextPrimary
                     )
                 }
             }
         }
+
+        // Bottom result card (otomatis mengunci hasil stabil tanpa menekan tombol)
+        ResultCard(
+            result = analysisResult,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(16.dp)
+        )
     }
 }
 
