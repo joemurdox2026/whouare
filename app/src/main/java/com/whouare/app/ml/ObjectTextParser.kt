@@ -4,7 +4,8 @@ package com.whouare.app.ml
  * Parser offline murni Kotlin untuk:
  * 1. Menerjemahkan label umum ML Kit Image Labeling ke Bahasa Indonesia.
  * 2. Mengenali petunjuk merek/model kendaraan (mis. BYD Atto 1, Honda PCX) dari teks OCR.
- * 3. Mengekstrak perkiraan Judul, Penulis, dan Penerbit buku (atau Buku Tulis) dari teks OCR.
+ * 3. Mengenali Remote Kontrol TV / AC / STB dari teks tombol (agar tidak salah jadi "Ponsel").
+ * 4. Mengekstrak perkiraan Judul, Penulis, dan Penerbit buku (atau Buku Tulis) dari teks OCR.
  */
 object ObjectTextParser {
 
@@ -34,6 +35,9 @@ object ObjectTextParser {
         "mobile phone" to "Ponsel",
         "smartphone" to "Smartphone",
         "phone" to "Telepon",
+        "remote control" to "Remote Kontrol",
+        "remote" to "Remote Kontrol",
+        "gadget" to "Perangkat Elektronik",
         "electronics" to "Elektronik",
         "watch" to "Jam Tangan",
         "clock" to "Jam",
@@ -87,6 +91,19 @@ object ObjectTextParser {
         "WULING", "HYUNDAI", "MITSUBISHI", "DAIHATSU", "NISSAN", "MAZDA", "TESLA", "VESPA"
     )
 
+    private val tvRemoteKeywords = setOf(
+        "MUTE", "VOL", "VOLUME", "CH", "CHANNEL", "HDMI", "SOURCE", "INPUT",
+        "NETFLIX", "YOUTUBE", "PRIME", "DISNEY", "GUIDE", "SUBTITLE", "EXIT",
+        "SLEEP", "INFO", "ASPECT", "AUDIO", "MENU", "AV", "STB", "REMOTE", "SMART", "TV",
+        "POWER", "OK", "BACK", "HOME", "SETUP", "PLAY", "PAUSE", "STOP", "PREV", "NEXT"
+    )
+
+    private val acRemoteKeywords = setOf(
+        "TEMP", "COOL", "HEAT", "DRY", "FAN", "SWING", "TURBO", "ECO",
+        "TIMER", "QUIET", "MODE", "AIRFLOW", "SLEEP", "AUTO", "RESET", "CLOCK",
+        "DAIKIN", "GREE", "MIDEA", "SHARP", "PANASONIC", "POLYTRON"
+    )
+
     private val notebookKeywords = listOf(
         "buku tulis", "notebook", "exercise book", "siDU", "sidu", "kiky", "vision",
         "catatan", "note book", "spiral"
@@ -97,6 +114,8 @@ object ObjectTextParser {
         "penerbit", "publisher", "published by", "gramedia", "erlangga", "mizan",
         "elex media", "kompas", "bentang", "gagasmedia", "andi offset", "cv.", "pt."
     )
+
+    private val ambiguousPhoneLabels = setOf("mobile phone", "smartphone", "phone")
 
     fun translateLabel(rawLabel: String): String {
         val key = rawLabel.trim().lowercase()
@@ -126,16 +145,24 @@ object ObjectTextParser {
 
         val fullText = cleanedLines.joinToString(" ")
         val matchedVehicle = findVehicleBrandModel(fullText)
+        val remoteHint = detectRemoteControl(fullText)
         val bookInfo = extractBookInfo(translatedLabels, cleanedLines, fullText)
 
         val primaryLabel = translatedLabels.firstOrNull()
+        val isAmbiguousPhoneGuess = primaryLabel != null &&
+            ambiguousPhoneLabels.contains(primaryLabel.originalLabel.lowercase()) &&
+            primaryLabel.confidence < 0.80f
+
         val primaryName = when {
+            remoteHint != null -> remoteHint
             bookInfo?.isNotebookHint == true -> "Buku Tulis"
             matchedVehicle != null && primaryLabel != null ->
                 "${primaryLabel.labelId} ($matchedVehicle)"
             matchedVehicle != null -> matchedVehicle
             bookInfo != null && (bookInfo.title != null || bookInfo.author != null || bookInfo.publisher != null) ->
                 "Buku"
+            // Hindari salah menyebut remote / perangkat kecil sebagai "Ponsel" saat keyakinan rendah
+            isAmbiguousPhoneGuess -> "Perangkat Elektronik (Kemungkinan Ponsel/Remote)"
             primaryLabel != null -> primaryLabel.labelId
             cleanedLines.isNotEmpty() -> "Teks / Objek"
             else -> "Tidak Dikenali"
@@ -143,12 +170,35 @@ object ObjectTextParser {
 
         return ObjectAnalysisResult(
             primaryName = primaryName,
-            primaryConfidence = primaryLabel?.confidence,
+            primaryConfidence = if (remoteHint != null) null else primaryLabel?.confidence,
             labels = translatedLabels,
             matchedBrandModel = matchedVehicle,
             bookInfo = bookInfo,
             detectedTextLines = cleanedLines.take(6)
         )
+    }
+
+    /**
+     * Mendeteksi petunjuk Remote Kontrol TV / STB / AC dari label tombol yang terbaca OCR.
+     * Ini mencegah remote salah diklasifikasikan sebagai "Ponsel" oleh model label umum.
+     */
+    fun detectRemoteControl(fullText: String): String? {
+        if (fullText.isBlank()) return null
+        val tokens = fullText.uppercase()
+            .split(Regex("[^A-Z0-9°+\\-]+"))
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        val acHits = tokens.count { it in acRemoteKeywords } +
+            if (fullText.contains("°C", ignoreCase = true)) 1 else 0
+        val tvHits = tokens.count { it in tvRemoteKeywords }
+
+        return when {
+            acHits >= 2 -> "Remote Kontrol AC"
+            tvHits >= 2 -> "Remote Kontrol TV / STB"
+            tokens.contains("REMOTE") -> "Remote Kontrol"
+            else -> null
+        }
     }
 
     fun findVehicleBrandModel(fullText: String): String? {
@@ -222,7 +272,6 @@ object ObjectTextParser {
                     publisher = cleanMetadataValue(line, listOf("penerbit", "publisher", "published by"))
                 }
                 else -> {
-                    // Lewati baris noise pendek atau simbol saja
                     if (line.length >= 3 && line.any { it.isLetter() }) {
                         candidateTitleLines.add(line)
                     }

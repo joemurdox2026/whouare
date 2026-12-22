@@ -92,7 +92,7 @@ class AgeGenderEstimator(context: Context) : Closeable {
             val inputBuffer = bitmapToNormalizedBuffer(resized, AGE_INPUT_SIZE)
             val output = Array(1) { FloatArray(1) }
             interpreter.run(inputBuffer, output)
-            val rawAge = output[0][0]
+            val rawAge = output[0][0] * AGE_SCALE_FACTOR
             val (years, rangeLabel) = MoodClassifier.formatAgeRange(rawAge)
             AgeResult(
                 estimatedYears = years,
@@ -146,10 +146,12 @@ class AgeGenderEstimator(context: Context) : Closeable {
     }
 
     private fun cropFaceSafely(bitmap: Bitmap, rect: Rect): Bitmap? {
-        val left = rect.left.coerceIn(0, bitmap.width - 1)
-        val top = rect.top.coerceIn(0, bitmap.height - 1)
-        val right = rect.right.coerceIn(left + 1, bitmap.width)
-        val bottom = rect.bottom.coerceIn(top + 1, bitmap.height)
+        val padX = (rect.width() * 0.15f).toInt()
+        val padY = (rect.height() * 0.15f).toInt()
+        val left = (rect.left - padX).coerceIn(0, bitmap.width - 1)
+        val top = (rect.top - padY).coerceIn(0, bitmap.height - 1)
+        val right = (rect.right + padX).coerceIn(left + 1, bitmap.width)
+        val bottom = (rect.bottom + padY).coerceIn(top + 1, bitmap.height)
         val width = right - left
         val height = bottom - top
         if (width < 20 || height < 20) return null
@@ -168,5 +170,7 @@ class AgeGenderEstimator(context: Context) : Closeable {
         const val GENDER_MODEL_FILE = "gender_model.tflite"
         private const val AGE_INPUT_SIZE = 200
         private const val GENDER_INPUT_SIZE = 128
+        // Output model UTKFace dinormalisasi (0..1], dikali 116 agar kembali ke satuan tahun
+        private const val AGE_SCALE_FACTOR = 116f
     }
 }

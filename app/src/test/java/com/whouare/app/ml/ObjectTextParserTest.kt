@@ -13,6 +13,34 @@ class ObjectTextParserTest {
         assertEquals("Sepeda Motor", ObjectTextParser.translateLabel("Motorcycle"))
         assertEquals("Buku", ObjectTextParser.translateLabel("Book"))
         assertEquals("Buku Tulis", ObjectTextParser.translateLabel("Notebook"))
+        assertEquals("Remote Kontrol", ObjectTextParser.translateLabel("Remote control"))
+    }
+
+    @Test
+    fun `detects TV remote instead of mobile phone when remote buttons appear`() {
+        val result = ObjectTextParser.buildObjectResult(
+            rawLabels = listOf("Mobile phone" to 0.71f, "Electronics" to 0.68f),
+            recognizedLines = listOf("VOL", "CH", "MUTE", "HDMI")
+        )
+        assertEquals("Remote Kontrol TV / STB", result.primaryName)
+    }
+
+    @Test
+    fun `detects AC remote from temperature and mode buttons`() {
+        val result = ObjectTextParser.buildObjectResult(
+            rawLabels = listOf("Mobile phone" to 0.69f),
+            recognizedLines = listOf("TEMP", "FAN", "SWING", "COOL")
+        )
+        assertEquals("Remote Kontrol AC", result.primaryName)
+    }
+
+    @Test
+    fun `marks low confidence mobile phone guess as ambiguous electronics`() {
+        val result = ObjectTextParser.buildObjectResult(
+            rawLabels = listOf("Mobile phone" to 0.68f),
+            recognizedLines = emptyList()
+        )
+        assertEquals("Perangkat Elektronik (Kemungkinan Ponsel/Remote)", result.primaryName)
     }
 
     @Test
