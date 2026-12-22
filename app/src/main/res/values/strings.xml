@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">who_u_are</string>
+    <string name="privacy_badge">100% Offline • Tidak Ada Data Disimpan</string>
+    <string name="camera_permission_title">Izin Kamera Diperlukan</string>
+    <string name="camera_permission_desc">Aplikasi who_u_are memerlukan akses kamera untuk menganalisis umur, jenis kelamin, dan mood secara langsung di perangkat. Gambar tidak pernah disimpan atau dikirim ke internet.</string>
+    <string name="grant_permission">Izinkan Kamera</string>
+</resources>
