@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,10 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cake
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,8 +36,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.whouare.app.ml.BookInfo
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.GenderLabel
+import com.whouare.app.ml.ObjectAnalysisResult
+import com.whouare.app.ml.ScanMode
 import com.whouare.app.ui.theme.AccentCyan
 import com.whouare.app.ui.theme.AccentEmerald
 import com.whouare.app.ui.theme.SurfaceDark
@@ -47,32 +56,19 @@ fun ResultCard(
     isPaused: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val ageText = when {
-        !result.age.modelAvailable -> "Model belum ada"
-        !result.faceDetected -> "—"
-        result.age.rangeLabel != null -> result.age.rangeLabel
-        else -> "Menganalisis..."
+    val headerTitle = when {
+        isPaused && result.mode == ScanMode.FACE -> "Wajah (Dijeda)"
+        isPaused && result.mode == ScanMode.OBJECT -> "Benda / Teks (Dijeda)"
+        isPaused -> "Hasil Sementara (Dijeda)"
+        result.mode == ScanMode.FACE -> "Wajah Terdeteksi"
+        result.mode == ScanMode.OBJECT -> "Benda / Teks Terdeteksi"
+        else -> "Arahkan ke Wajah atau Benda"
     }
 
-    val genderText = when {
-        !result.gender.modelAvailable -> "Model belum ada"
-        !result.faceDetected -> "—"
-        result.gender.label != GenderLabel.UNKNOWN -> {
-            val pct = result.gender.confidence?.let { " (${(it * 100).roundToInt()}%)" } ?: ""
-            "${result.gender.label.displayName}$pct"
-        }
-        else -> "Menganalisis..."
+    val headerColor = when (result.mode) {
+        ScanMode.FACE, ScanMode.OBJECT -> AccentCyan
+        ScanMode.SEARCHING -> TextSecondary
     }
-
-    val moodText = when {
-        !result.faceDetected -> "—"
-        else -> {
-            val pct = result.mood.confidence?.let { " (${(it * 100).roundToInt()}%)" } ?: ""
-            "${result.mood.type.emoji} ${result.mood.type.label}$pct"
-        }
-    }
-
-    val missingAgeOrGenderModel = !result.age.modelAvailable || !result.gender.modelAvailable
 
     Column(
         modifier = modifier
@@ -88,12 +84,8 @@ fun ResultCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = when {
-                    isPaused -> "Hasil Sementara (Dijeda)"
-                    result.faceDetected -> "Wajah Terdeteksi"
-                    else -> "Arahkan Kamera ke Wajah"
-                },
-                color = if (result.faceDetected) AccentCyan else TextSecondary,
+                text = headerTitle,
+                color = headerColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -123,53 +115,255 @@ fun ResultCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MetricTile(
-                icon = Icons.Rounded.Cake,
-                label = "Umur",
-                value = ageText,
-                isPlaceholder = !result.age.modelAvailable || !result.faceDetected,
-                modifier = Modifier.weight(1f)
-            )
-            MetricTile(
-                icon = Icons.Rounded.Person,
-                label = "Jenis Kelamin",
-                value = genderText,
-                isPlaceholder = !result.gender.modelAvailable || !result.faceDetected,
-                modifier = Modifier.weight(1f)
-            )
+        when (result.mode) {
+            ScanMode.OBJECT -> ObjectResultContent(result.objectResult)
+            ScanMode.FACE, ScanMode.SEARCHING -> FaceResultContent(result)
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(10.dp))
+@Composable
+private fun FaceResultContent(result: FaceAnalysisResult) {
+    val ageText = when {
+        !result.age.modelAvailable -> "Model belum ada"
+        !result.faceDetected -> "—"
+        result.age.rangeLabel != null -> result.age.rangeLabel
+        else -> "Menganalisis..."
+    }
 
+    val genderText = when {
+        !result.gender.modelAvailable -> "Model belum ada"
+        !result.faceDetected -> "—"
+        result.gender.label != GenderLabel.UNKNOWN -> {
+            val pct = result.gender.confidence?.let { " (${(it * 100).roundToInt()}%)" } ?: ""
+            "${result.gender.label.displayName}$pct"
+        }
+        else -> "Menganalisis..."
+    }
+
+    val moodText = when {
+        !result.faceDetected -> "—"
+        else -> {
+            val pct = result.mood.confidence?.let { " (${(it * 100).roundToInt()}%)" } ?: ""
+            "${result.mood.type.emoji} ${result.mood.type.label}$pct"
+        }
+    }
+
+    val missingAgeOrGenderModel = !result.age.modelAvailable || !result.gender.modelAvailable
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         MetricTile(
-            icon = Icons.Rounded.Mood,
-            label = "Mood",
-            value = moodText,
-            isPlaceholder = !result.faceDetected,
+            icon = Icons.Rounded.Cake,
+            label = "Umur",
+            value = ageText,
+            isPlaceholder = !result.age.modelAvailable || !result.faceDetected,
+            modifier = Modifier.weight(1f)
+        )
+        MetricTile(
+            icon = Icons.Rounded.Person,
+            label = "Jenis Kelamin",
+            value = genderText,
+            isPlaceholder = !result.gender.modelAvailable || !result.faceDetected,
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    MetricTile(
+        icon = Icons.Rounded.Mood,
+        label = "Mood",
+        value = moodText,
+        isPlaceholder = !result.faceDetected,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    if (missingAgeOrGenderModel) {
+        Text(
+            text = "Info: Mood & deteksi benda aktif offline via ML Kit. Tambahkan age_model.tflite & gender_model.tflite di app/src/main/assets/ untuk estimasi Umur & Jenis Kelamin.",
+            color = WarningAmber.copy(alpha = 0.9f),
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+    } else {
+        Text(
+            text = "Perkiraan visual on-device saja, bukan identifikasi identitas. Data hanya berada di memori sementara.",
+            color = TextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 14.sp
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
+    if (objectResult == null) {
+        MetricTile(
+            icon = Icons.Rounded.Category,
+            label = "Objek",
+            value = "Menganalisis...",
+            isPlaceholder = true,
             modifier = Modifier.fillMaxWidth()
         )
+        return
+    }
 
-        if (missingAgeOrGenderModel) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Info: Mood aktif offline via ML Kit. Tambahkan age_model.tflite & gender_model.tflite di app/src/main/assets/ untuk mengaktifkan estimasi Umur & Jenis Kelamin.",
-                color = WarningAmber.copy(alpha = 0.9f),
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+    val pctSuffix = objectResult.primaryConfidence?.let { " (${(it * 100).roundToInt()}%)" } ?: ""
+    val primaryDisplay = if (objectResult.primaryName.isNotBlank()) {
+        "${objectResult.primaryName}$pctSuffix"
+    } else {
+        "Tidak Dikenali"
+    }
+
+    MetricTile(
+        icon = if (objectResult.bookInfo != null) Icons.Rounded.MenuBook else Icons.Rounded.Category,
+        label = if (objectResult.matchedBrandModel != null) "Objek & Merek/Model" else "Objek Terdeteksi",
+        value = primaryDisplay,
+        isPlaceholder = objectResult.primaryName == "Tidak Dikenali",
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    val bookInfo = objectResult.bookInfo
+    if (bookInfo != null && (bookInfo.title != null || bookInfo.author != null || bookInfo.publisher != null)) {
+        Spacer(modifier = Modifier.height(10.dp))
+        BookInfoBlock(bookInfo = bookInfo)
+    } else if (objectResult.detectedTextLines.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.TextFields,
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Teks Terbaca (OCR)",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = objectResult.detectedTextLines.take(3).joinToString(" • "),
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    if (objectResult.labels.size > 1) {
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            objectResult.labels.take(4).forEach { label ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(SurfaceElevated)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "${label.labelId} ${(label.confidence * 100).roundToInt()}%",
+                        color = TextPrimary,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "Mode offline: kategori benda dideteksi ML Kit Image Labeling; merek/model (mis. BYD Atto 1, Honda PCX) & info buku diekstrak dari teks yang terlihat di kamera.",
+        color = TextSecondary,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
+    )
+}
+
+@Composable
+private fun BookInfoBlock(bookInfo: BookInfo) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceElevated)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.MenuBook,
+                contentDescription = null,
+                tint = AccentCyan,
+                modifier = Modifier.size(16.dp)
             )
-        } else {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Perkiraan visual on-device saja, bukan identifikasi identitas. Data hanya berada di memori sementara.",
+                text = if (bookInfo.isNotebookHint) "Info Buku Tulis" else "Detail Buku",
                 color = TextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 14.sp
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
             )
         }
+        bookInfo.title?.let {
+            BookMetaRow(label = "Judul", value = it)
+        }
+        bookInfo.author?.let {
+            BookMetaRow(label = "Penulis", value = it)
+        }
+        bookInfo.publisher?.let {
+            BookMetaRow(label = "Penerbit", value = it)
+        }
+    }
+}
+
+@Composable
+private fun BookMetaRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "$label: ",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = value,
+            color = TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -209,7 +403,7 @@ private fun MetricTile(
                 color = if (isPlaceholder) TextSecondary else TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

@@ -3,6 +3,7 @@ package com.whouare.app.ml
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
@@ -15,8 +16,10 @@ import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Menganalisis frame kamera secara real-time di memori (RAM) menggunakan
- * ML Kit Face Detection (offline) dan AgeGenderEstimator (opsional TFLite).
+ * Menganalisis frame kamera secara real-time di memori (RAM):
+ * 1. Deteksi wajah (offline ML Kit) -> Umur, Jenis Kelamin, Mood.
+ * 2. Jika bukan wajah -> Deteksi benda & teks OCR (offline ML Kit) ->
+ *    kategori benda, merek/model kendaraan (jika terbaca), atau detail buku.
  *
  * Tidak ada gambar atau hasil analisis yang disimpan ke disk.
  */
@@ -35,8 +38,10 @@ class FaceAnalyzer(
             .build()
     )
 
+    private val objectAnalyzer = ObjectAnalyzer()
     private val ageGenderEstimator = AgeGenderEstimator(context.applicationContext)
     private val isProcessing = AtomicBoolean(false)
+    private var lastObjectScanMs = 0L
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
@@ -55,7 +60,6 @@ class FaceAnalyzer(
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
         val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
 
-        // Dimensi frame setelah memperhitungkan rotasi tampilan
         val frameWidth = if (rotationDegrees == 90 || rotationDegrees == 270) {
             imageProxy.height.toFloat()
         } else {
@@ -67,7 +71,6 @@ class FaceAnalyzer(
             imageProxy.height.toFloat()
         }
 
-        // Konversi bitmap hanya jika model TFLite umur/jenis kelamin tersedia
         val needsBitmap = ageGenderEstimator.isAgeModelLoaded || ageGenderEstimator.isGenderModelLoaded
         val rotatedBitmap: Bitmap? = if (needsBitmap) {
             runCatching { imageProxyToRotatedBitmap(imageProxy, rotationDegrees) }.getOrNull()
@@ -75,27 +78,42 @@ class FaceAnalyzer(
             null
         }
 
+        var cleanupHandledByObjectScan = false
+
         detector.process(inputImage)
             .addOnSuccessListener { faces ->
                 val primaryFace = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
-                if (primaryFace == null) {
-                    onResult(
-                        FaceAnalysisResult(
-                            faceDetected = false,
-                            age = AgeResult(modelAvailable = ageGenderEstimator.isAgeModelLoaded),
-                            gender = GenderResult(
-                                GenderLabel.UNKNOWN,
-                                modelAvailable = ageGenderEstimator.isGenderModelLoaded
-                            )
-                        )
-                    )
+                if (primaryFace != null) {
+                    onResult(buildFaceResult(primaryFace, frameWidth, frameHeight, rotatedBitmap))
                 } else {
-                    onResult(buildResult(primaryFace, frameWidth, frameHeight, rotatedBitmap))
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastObjectScanMs >= OBJECT_SCAN_INTERVAL_MS) {
+                        lastObjectScanMs = now
+                        cleanupHandledByObjectScan = true
+                        objectAnalyzer.analyze(inputImage) { objectResult ->
+                            onResult(
+                                FaceAnalysisResult(
+                                    mode = ScanMode.OBJECT,
+                                    faceDetected = false,
+                                    age = AgeResult(modelAvailable = ageGenderEstimator.isAgeModelLoaded),
+                                    gender = GenderResult(
+                                        GenderLabel.UNKNOWN,
+                                        modelAvailable = ageGenderEstimator.isGenderModelLoaded
+                                    ),
+                                    objectResult = objectResult
+                                )
+                            )
+                            rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
+                            imageProxy.close()
+                            isProcessing.set(false)
+                        }
+                    }
                 }
             }
             .addOnFailureListener {
                 onResult(
                     FaceAnalysisResult(
+                        mode = ScanMode.SEARCHING,
                         faceDetected = false,
                         age = AgeResult(modelAvailable = ageGenderEstimator.isAgeModelLoaded),
                         gender = GenderResult(
@@ -106,13 +124,15 @@ class FaceAnalyzer(
                 )
             }
             .addOnCompleteListener {
-                rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
-                imageProxy.close()
-                isProcessing.set(false)
+                if (!cleanupHandledByObjectScan) {
+                    rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
+                    imageProxy.close()
+                    isProcessing.set(false)
+                }
             }
     }
 
-    private fun buildResult(
+    private fun buildFaceResult(
         face: Face,
         frameWidth: Float,
         frameHeight: Float,
@@ -144,11 +164,13 @@ class FaceAnalyzer(
         )
 
         return FaceAnalysisResult(
+            mode = ScanMode.FACE,
             faceDetected = true,
             boundingBox = normalizedRect,
             age = ageResult,
             gender = genderResult,
-            mood = mood
+            mood = mood,
+            objectResult = null
         )
     }
 
@@ -167,6 +189,11 @@ class FaceAnalyzer(
 
     override fun close() {
         detector.close()
+        objectAnalyzer.close()
         ageGenderEstimator.close()
+    }
+
+    companion object {
+        private const val OBJECT_SCAN_INTERVAL_MS = 450L
     }
 }

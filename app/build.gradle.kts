@@ -75,8 +75,10 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
 
-    // On-device ML Kit Face Detection (bundled offline model)
+    // On-device ML Kit Face Detection, Image Labeling & Text Recognition (offline)
     implementation(libs.mlkit.face.detection)
+    implementation(libs.mlkit.image.labeling)
+    implementation(libs.mlkit.text.recognition)
 
     // TensorFlow Lite for optional on-device age & gender models
     implementation(libs.tensorflow.lite)

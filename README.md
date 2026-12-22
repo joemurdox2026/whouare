@@ -1,9 +1,15 @@
 # who_u_are
 
-Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk menganalisis wajah secara **100% offline (on-device)** dengan output:
-- **Umur** (estimasi rentang usia visual)
-- **Jenis Kelamin** (estimasi visual)
-- **Mood** (ekspresi wajah: Senang, Cukup Senang, Netral, Kurang Bersemangat, Mengantuk / Berkedip)
+Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk menganalisis wajah atau benda secara **100% offline (on-device)**:
+
+1. **Mode Wajah** (saat wajah terdeteksi):
+   - **Umur** (estimasi rentang usia visual)
+   - **Jenis Kelamin** (estimasi visual)
+   - **Mood** (Senang, Cukup Senang, Netral, Kurang Bersemangat, Mengantuk / Berkedip)
+2. **Mode Benda & Teks** (otomatis aktif saat bukan wajah):
+   - **Kategori Benda** (Mobil, Sepeda Motor, Buku, Buku Tulis, Laptop, dll.) melalui **ML Kit Image Labeling** offline
+   - **Merek / Model Kendaraan** (contoh: *BYD Atto 1*, *Honda PCX*, *Yamaha NMAX*, dll.) saat emblem/teks terlihat di kamera melalui **ML Kit Text Recognition (OCR)** offline
+   - **Detail Buku / Buku Tulis** (ekstraksi heuristik **Judul**, **Penulis**, dan **Penerbit** dari teks sampul/halaman)
 
 ## Privasi & Tanpa Penyimpanan Data
 - **Tanpa izin `INTERNET`** — tidak ada data atau gambar yang dikirim ke server/media sosial mana pun.
@@ -15,6 +21,7 @@ Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk menganali
 | Fitur | Teknologi | Status Bawaan |
 | :--- | :--- | :--- |
 | **Deteksi Wajah & Mood** | Google ML Kit Face Detection (bundled offline) | Langsung aktif tanpa file tambahan |
+| **Deteksi Benda & Buku/Teks** | Google ML Kit Image Labeling + Text Recognition (offline) | Langsung aktif tanpa file tambahan |
 | **Umur** | TensorFlow Lite (`app/src/main/assets/age_model.tflite`) | Opsional — otomatis aktif saat file model ditambahkan |
 | **Jenis Kelamin** | TensorFlow Lite (`app/src/main/assets/gender_model.tflite`) | Opsional — otomatis aktif saat file model ditambahkan |
 
@@ -25,15 +32,17 @@ Lihat detail format input/output tensor pada [`app/src/main/assets/README_MODELS
 app/src/main/java/com/whouare/app/
 ├── MainActivity.kt
 ├── ml/
-│   ├── AnalysisModels.kt      # Model data sementara (in-memory)
+│   ├── AnalysisModels.kt      # Model data sementara (wajah, benda, buku)
 │   ├── MoodClassifier.kt      # Klasifikasi mood & formatter rentang umur
+│   ├── ObjectTextParser.kt    # Terjemahan label, merek/model kendaraan, & parser buku
+│   ├── ObjectAnalyzer.kt      # Wrapper ML Kit Image Labeling + Text Recognition
 │   ├── AgeGenderEstimator.kt  # Wrapper TensorFlow Lite on-device
-│   └── FaceAnalyzer.kt        # CameraX ImageAnalysis.Analyzer
+│   └── FaceAnalyzer.kt        # Koordinasi deteksi wajah -> fallback benda/OCR
 └── ui/
     ├── theme/Theme.kt
     ├── components/
     │   ├── FaceOverlay.kt     # Bingkai sudut deteksi wajah
-    │   └── ResultCard.kt      # Kartu hasil Umur, Jenis Kelamin, Mood
+    │   └── ResultCard.kt      # Kartu hasil Wajah & Benda/Buku
     └── screens/
         └── CameraScanScreen.kt
 ```
@@ -47,4 +56,4 @@ app/src/main/java/com/whouare/app/
    gradle assembleDebug
    ```
 
-> Catatan: Prediksi umur, jenis kelamin, dan mood bersifat perkiraan visual berbasis AI on-device dan bukan alat identifikasi identitas seseorang.
+> Catatan: Prediksi umur, jenis kelamin, mood, dan ekstraksi benda/teks bersifat perkiraan visual on-device dan tidak disimpan. Untuk mengenali tipe/varian kendaraan spesifik tanpa teks emblem yang terlihat, diperlukan model klasifikasi khusus `.tflite` tambahan.
