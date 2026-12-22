@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Camera scan corner brackets (cyan) -->
+    <!-- Top-left -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M31,42 L31,34 C31,32.3 32.3,31 34,31 L42,31" />
+    <!-- Top-right -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M66,31 L74,31 C75.7,31 77,32.3 77,34 L77,42" />
+    <!-- Bottom-left -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M31,66 L31,74 C31,75.7 32.3,77 34,77 L42,77" />
+    <!-- Bottom-right -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M66,77 L74,77 C75.7,77 77,75.7 77,74 L77,66" />
+
+    <!-- Minimalist head/face silhouette -->
+    <path
+        android:fillColor="#F3F4F6"
+        android:pathData="M54,48m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0" />
+    <path
+        android:fillColor="#F3F4F6"
+        android:pathData="M40.5,67 C40.5,60 46.5,57 54,57 C61.5,57 67.5,60 67.5,67 C67.5,68.7 66.2,69.8 64.5,69.8 L43.5,69.8 C41.8,69.8 40.5,68.7 40.5,67 Z" />
+
+    <!-- Horizontal scan line across frame -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.85"
+        android:pathData="M37,54 L71,54" />
+
+    <!-- Small emerald offline/privacy indicator dot -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M71,37m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>
