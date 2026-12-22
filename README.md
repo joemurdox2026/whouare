@@ -47,13 +47,19 @@ app/src/main/java/com/whouare/app/
         └── CameraScanScreen.kt
 ```
 
-## Menjalankan & Build
-1. Buka folder `whouare` di **Android Studio** (JDK 17, Android SDK 35).
-2. Sinkronisasi Gradle dan jalankan di perangkat Android (API 24+).
-3. Untuk build/test melalui terminal:
-   ```bash
-   gradle testDebugUnitTest
-   gradle assembleDebug
-   ```
+## Cara Install Langsung di HP (Tanpa Android Studio)
+Proyek ini sudah dilengkapi **GitHub Actions** ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)) yang otomatis menjalankan unit test dan mem-build file **`app-debug.apk`** setiap ada perubahan di branch `main`.
+
+1. Buka halaman **Releases** di browser HP Anda:
+   https://github.com/joemurdox2026/whouare/releases
+2. Unduh file **`app-debug.apk`** dari rilis terbaru (`latest-debug`).
+3. Buka file APK tersebut di HP Android, lalu izinkan **"Install dari sumber tidak dikenal"** bila diminta.
+4. Setelah terpasang, izinkan akses **Kamera** — aplikasi langsung bisa dipakai **100% offline** tanpa menyimpan data.
+
+## Build Lokal (Opsional)
+Jika ingin mem-build secara lokal (JDK 17, Android SDK 35, Gradle 8.8):
+```bash
+gradle testDebugUnitTest assembleDebug
+```
 
 > Catatan: Prediksi umur, jenis kelamin, mood, dan ekstraksi benda/teks bersifat perkiraan visual on-device dan tidak disimpan. Untuk mengenali tipe/varian kendaraan spesifik tanpa teks emblem yang terlihat, diperlukan model klasifikasi khusus `.tflite` tambahan.
