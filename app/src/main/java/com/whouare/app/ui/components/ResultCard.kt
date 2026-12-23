@@ -180,10 +180,10 @@ fun ResultCard(
             result.mode == ScanMode.FACE && result.isLocked -> FaceResultContent(result)
             isObserving -> ObservingPlaceholder(mode = result.mode)
             isScanning -> IdlePlaceholder(
-                text = "Arahkan kamera ke produk, barcode, kode QRIS, atau wajah di dalam kotak siku."
+                text = "Arahkan kamera ke kode QRIS, QR, atau wajah di dalam kotak siku."
             )
             else -> IdlePlaceholder(
-                text = "Tekan Start untuk memindai (gaya Google Lens). Tambahkan Gemini API Key di ikon ⚙️ agar hasil benda/produk super akurat."
+                text = "Tekan Start untuk memulai pemindaian. Hasil akan terkunci otomatis."
             )
         }
     }

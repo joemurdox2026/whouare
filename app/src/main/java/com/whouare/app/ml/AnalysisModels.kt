@@ -6,7 +6,8 @@ package com.whouare.app.ml
 enum class CaptureMode(val label: String) {
     PRODUCT("Produk"),
     QRIS("QRIS"),
-    FACE("Wajah")
+    FACE("Wajah"),
+    CODE("Kode")
 }
 
 /**

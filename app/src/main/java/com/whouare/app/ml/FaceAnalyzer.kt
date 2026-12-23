@@ -85,8 +85,9 @@ class FaceAnalyzer(
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
         val mode = captureModeProvider()
-        val shouldCaptureProduct = mode == CaptureMode.PRODUCT && productCaptureRequested.get()
-        if (!shouldCaptureProduct && !isScanningProvider()) {
+        val isSingleShotMode = mode == CaptureMode.PRODUCT || mode == CaptureMode.CODE
+        val shouldCaptureSnapshot = isSingleShotMode && productCaptureRequested.get()
+        if (!shouldCaptureSnapshot && !isScanningProvider()) {
             imageProxy.close()
             return
         }
@@ -106,9 +107,14 @@ class FaceAnalyzer(
         val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
 
         when (mode) {
-            CaptureMode.PRODUCT -> {
+            CaptureMode.PRODUCT, CaptureMode.CODE -> {
                 if (productCaptureRequested.compareAndSet(true, false)) {
-                    handleSingleProductCapture(imageProxy, inputImage, rotationDegrees)
+                    handleSingleProductCapture(
+                        imageProxy = imageProxy,
+                        inputImage = inputImage,
+                        rotationDegrees = rotationDegrees,
+                        isCodeMode = mode == CaptureMode.CODE
+                    )
                 } else {
                     imageProxy.close()
                     isProcessing.set(false)
@@ -122,21 +128,30 @@ class FaceAnalyzer(
     private fun handleSingleProductCapture(
         imageProxy: ImageProxy,
         inputImage: InputImage,
-        rotationDegrees: Int
+        rotationDegrees: Int,
+        isCodeMode: Boolean = false
     ) {
         val rotatedBitmap = runCatching {
             imageProxyToRotatedBitmap(imageProxy, rotationDegrees)
         }.getOrNull()
 
-        val focusCrop = rotatedBitmap?.let(::cropFocusRegion)
+        val focusCrop = rotatedBitmap?.let {
+            cropFocusRegion(
+                bitmap = it,
+                widthRatio = if (isCodeMode) CODE_WIDTH_RATIO else FOCUS_WIDTH_RATIO,
+                heightRatio = if (isCodeMode) CODE_HEIGHT_RATIO else FOCUS_HEIGHT_RATIO
+            )
+        }
         if (rotatedBitmap != null && focusCrop !== rotatedBitmap && !rotatedBitmap.isRecycled) {
             rotatedBitmap.recycle()
         }
 
-        val jpegBytes = focusCrop?.let(::encodeSnapshotJpeg)
+        val jpegBytes = focusCrop?.let {
+            encodeSnapshotJpeg(it, maxDim = if (isCodeMode) 1280 else 960, quality = if (isCodeMode) 88 else 85)
+        }
         val previewCopy = focusCrop?.let { crop ->
             runCatching {
-                val maxPrev = 320
+                val maxPrev = 360
                 val scale = if (maxOf(crop.width, crop.height) > maxPrev) {
                     maxPrev.toFloat() / maxOf(crop.width, crop.height).toFloat()
                 } else 1f
@@ -156,6 +171,19 @@ class FaceAnalyzer(
             imageProxy.close()
             isProcessing.set(false)
             onProductCaptured(payload)
+        }
+
+        if (isCodeMode) {
+            objectAnalyzer.analyze(scanInput) { fallbackObj ->
+                finish(
+                    ProductCapturePayload(
+                        previewBitmap = previewCopy,
+                        jpegBytes = jpegBytes,
+                        offlineFallback = fallbackObj
+                    )
+                )
+            }
+            return
         }
 
         // Cek Barcode/QR terlebih dahulu pada gambar yang dijepret
@@ -284,9 +312,13 @@ class FaceAnalyzer(
             }
     }
 
-    private fun cropFocusRegion(bitmap: Bitmap): Bitmap? {
-        val cropW = (bitmap.width * FOCUS_WIDTH_RATIO).toInt().coerceAtLeast(1)
-        val cropH = (bitmap.height * FOCUS_HEIGHT_RATIO).toInt().coerceAtLeast(1)
+    private fun cropFocusRegion(
+        bitmap: Bitmap,
+        widthRatio: Float = FOCUS_WIDTH_RATIO,
+        heightRatio: Float = FOCUS_HEIGHT_RATIO
+    ): Bitmap? {
+        val cropW = (bitmap.width * widthRatio).toInt().coerceAtLeast(1)
+        val cropH = (bitmap.height * heightRatio).toInt().coerceAtLeast(1)
         val left = ((bitmap.width - cropW) / 2).coerceIn(0, bitmap.width - 1)
         val top = ((bitmap.height - cropH) * 0.40f).toInt().coerceIn(0, bitmap.height - 1)
         val safeW = cropW.coerceAtMost(bitmap.width - left)
@@ -295,9 +327,8 @@ class FaceAnalyzer(
         return runCatching { Bitmap.createBitmap(bitmap, left, top, safeW, safeH) }.getOrNull()
     }
 
-    private fun encodeSnapshotJpeg(bitmap: Bitmap): ByteArray? {
+    private fun encodeSnapshotJpeg(bitmap: Bitmap, maxDim: Int = 960, quality: Int = 85): ByteArray? {
         return runCatching {
-            val maxDim = 960
             val scale = if (maxOf(bitmap.width, bitmap.height) > maxDim) {
                 maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
             } else 1f
@@ -310,7 +341,7 @@ class FaceAnalyzer(
                 )
             } else bitmap
             val out = ByteArrayOutputStream()
-            target.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            target.compress(Bitmap.CompressFormat.JPEG, quality, out)
             if (target !== bitmap && !target.isRecycled) {
                 target.recycle()
             }
@@ -383,5 +414,7 @@ class FaceAnalyzer(
     companion object {
         private const val FOCUS_WIDTH_RATIO = 0.78f
         private const val FOCUS_HEIGHT_RATIO = 0.56f
+        private const val CODE_WIDTH_RATIO = 0.90f
+        private const val CODE_HEIGHT_RATIO = 0.48f
     }
 }

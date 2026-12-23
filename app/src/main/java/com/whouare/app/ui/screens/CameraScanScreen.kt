@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FlashOff
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,6 +82,8 @@ import com.whouare.app.R
 import com.whouare.app.ml.BarcodeProductClient
 import com.whouare.app.ml.BarcodeProductInfo
 import com.whouare.app.ml.CaptureMode
+import com.whouare.app.ml.CodeAnalysisResult
+import com.whouare.app.ml.CodeAnalyzerClient
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.FaceAnalyzer
 import com.whouare.app.ml.GeminiVisionClient
@@ -97,6 +99,7 @@ import com.whouare.app.ml.QrisSecurityAiClient
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
 import com.whouare.app.ml.SecureKeyStore
+import com.whouare.app.ui.components.CodeResultSheet
 import com.whouare.app.ui.components.FaceOverlay
 import com.whouare.app.ui.components.LensChatMessage
 import com.whouare.app.ui.components.LensResultSheet
@@ -169,8 +172,9 @@ private fun ActiveCameraContent() {
     var isScanning by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
 
-    // State untuk mode Produk (Google Lens bottom sheet)
+    // State untuk mode Produk (Google Lens bottom sheet) & Kode (SQL/Code debugger)
     var showLensSheet by remember { mutableStateOf(false) }
+    var showCodeSheet by remember { mutableStateOf(false) }
     var isLensAnalyzing by remember { mutableStateOf(false) }
     var lensPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var lensJpegBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -178,6 +182,8 @@ private fun ActiveCameraContent() {
     var lensBarcodeInfo by remember { mutableStateOf<BarcodeProductInfo?>(null) }
     var lensWikiResponse by remember { mutableStateOf<ObjectSearchResponse?>(null) }
     var isLoadingWiki by remember { mutableStateOf(false) }
+    var codeResult by remember { mutableStateOf<CodeAnalysisResult?>(null) }
+    var codeError by remember { mutableStateOf<String?>(null) }
     var lensChatMessages by remember { mutableStateOf<List<LensChatMessage>>(emptyList()) }
     var isAskingAi by remember { mutableStateOf(false) }
 
@@ -204,11 +210,14 @@ private fun ActiveCameraContent() {
         lensObjectResult = null
         lensBarcodeInfo = null
         lensWikiResponse = null
+        codeResult = null
+        codeError = null
         isLoadingWiki = false
         lensChatMessages = emptyList()
         isAskingAi = false
         isLensAnalyzing = false
         showLensSheet = false
+        showCodeSheet = false
     }
 
     fun loadWikiSummary(query: String) {
@@ -310,6 +319,43 @@ private fun ActiveCameraContent() {
     }
 
     fun processProductCapture(payload: ProductCapturePayload) {
+        // Cabang khusus untuk mode Kode / SQL Debugger
+        if (currentCaptureMode == CaptureMode.CODE) {
+            lensPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+            lensPreviewBitmap = payload.previewBitmap
+            lensJpegBytes = payload.jpegBytes
+            codeResult = null
+            codeError = null
+            lensChatMessages = emptyList()
+            showCodeSheet = true
+            isLensAnalyzing = true
+
+            coroutineScope.launch {
+                val key = currentApiKey.trim()
+                val jpeg = payload.jpegBytes
+                if (key.isNotEmpty() && jpeg != null) {
+                    val aiRes = withContext(Dispatchers.IO) {
+                        CodeAnalyzerClient.analyzeCodeImage(jpeg, key, currentModel)
+                    }
+                    aiRes.fold(
+                        onSuccess = { codeResult = it },
+                        onFailure = {
+                            codeError = it.message
+                            codeResult = CodeAnalyzerClient.buildOfflineFallback(
+                                payload.offlineFallback?.detectedTextLines.orEmpty()
+                            )
+                        }
+                    )
+                } else {
+                    codeResult = CodeAnalyzerClient.buildOfflineFallback(
+                        payload.offlineFallback?.detectedTextLines.orEmpty()
+                    )
+                }
+                isLensAnalyzing = false
+            }
+            return
+        }
+
         // Jika QRIS terdeteksi saat di mode Produk, langsung alihkan ke tampilan QRIS offline
         if (payload.detectedQrPayload != null) {
             payload.previewBitmap?.let { if (!it.isRecycled) it.recycle() }
@@ -487,12 +533,12 @@ private fun ActiveCameraContent() {
             } else null,
             captureMode = captureMode,
             isScanning = isScanning || isLensAnalyzing,
-            isLocked = (captureMode != CaptureMode.PRODUCT && analysisResult.isLocked) ||
-                (showLensSheet && !isLensAnalyzing),
+            isLocked = (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.CODE && analysisResult.isLocked) ||
+                ((showLensSheet || showCodeSheet) && !isLensAnalyzing),
             color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
-        // Top Bar (Brand + AI Status + Settings + Flash + Camera Switch)
+        // Top Bar (hanya judul whouare bersih tanpa subtitle yang bertumpuk + ikon aksi)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -502,34 +548,12 @@ private fun ActiveCameraContent() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    color = TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = if (captureMode == CaptureMode.FACE || geminiApiKey.isNotBlank()) AccentEmerald else WarningAmber,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = when {
-                            captureMode == CaptureMode.FACE -> "100% Offline • Tidak Disimpan"
-                            captureMode == CaptureMode.QRIS -> "Cek QRIS Offline"
-                            geminiApiKey.isNotBlank() -> "AI Lens Aktif • Key Terenkripsi"
-                            else -> "Atur AI Key di ⚙️ (Mode Lens)"
-                        },
-                        color = if (captureMode == CaptureMode.FACE || geminiApiKey.isNotBlank()) AccentEmerald else WarningAmber,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+            Text(
+                text = stringResource(R.string.app_name),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(
@@ -582,8 +606,42 @@ private fun ActiveCameraContent() {
             }
         }
 
-        // Bottom Area: Google Lens Sheet (mode Produk) ATAU Kontrol Kamera & Kartu QRIS/Wajah
-        if (showLensSheet) {
+        // Bottom Area: CodeResultSheet / LensResultSheet ATAU Kontrol Kamera & Kartu QRIS/Wajah
+        if (showCodeSheet) {
+            CodeResultSheet(
+                snapshotBitmap = lensPreviewBitmap,
+                isAnalyzing = isLensAnalyzing,
+                codeResult = codeResult,
+                errorMessage = codeError,
+                hasApiKey = geminiApiKey.isNotBlank(),
+                chatMessages = lensChatMessages,
+                isAskingAi = isAskingAi,
+                onCopyText = { text ->
+                    copyToClipboard(context, "Kode whouare", text)
+                },
+                onAskQuestion = { question ->
+                    val jpeg = lensJpegBytes
+                    val key = currentApiKey.trim()
+                    if (jpeg == null || key.isEmpty()) return@CodeResultSheet
+                    isAskingAi = true
+                    coroutineScope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            GeminiVisionClient.askFollowUpAboutImage(jpeg, question, key, currentModel)
+                        }
+                        val msg = res.fold(
+                            onSuccess = { LensChatMessage(question, it, isError = false) },
+                            onFailure = { LensChatMessage(question, "Gagal: ${it.message}", isError = true) }
+                        )
+                        lensChatMessages = lensChatMessages + msg
+                        isAskingAi = false
+                    }
+                },
+                onDismiss = { clearLensSnapshot() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
+        } else if (showLensSheet) {
             LensResultSheet(
                 snapshotBitmap = lensPreviewBitmap,
                 isAnalyzing = isLensAnalyzing,
@@ -655,21 +713,21 @@ private fun ActiveCameraContent() {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Tampilkan ResultCard hanya untuk mode QRIS / Wajah
-                if (captureMode != CaptureMode.PRODUCT) {
+                if (captureMode == CaptureMode.QRIS || captureMode == CaptureMode.FACE) {
                     ResultCard(
                         result = analysisResult,
                         isScanning = isScanning
                     )
                 }
 
-                // Selector Mode ala Google Lens: Produk | QRIS | Wajah
+                // Selector Mode ala Google Lens: Produk | QRIS | Wajah | Kode
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(SurfaceDark.copy(alpha = 0.85f))
                         .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
                         .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     CaptureMode.entries.forEach { mode ->
                         val selected = mode == captureMode
@@ -677,6 +735,7 @@ private fun ActiveCameraContent() {
                             CaptureMode.PRODUCT -> Icons.Rounded.Search
                             CaptureMode.QRIS -> Icons.Rounded.QrCodeScanner
                             CaptureMode.FACE -> Icons.Rounded.Face
+                            CaptureMode.CODE -> Icons.Rounded.Code
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -690,27 +749,27 @@ private fun ActiveCameraContent() {
                                     analysisResult = FaceAnalysisResult()
                                     clearLensSnapshot()
                                 }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 11.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = mode.label,
                                 tint = if (selected) BgDark else TextPrimary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = mode.label,
                                 color = if (selected) BgDark else TextPrimary,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
                 }
 
-                // Tombol utama: Shutter Google Lens (Produk) atau Start/Stop (QRIS / Wajah)
-                if (captureMode == CaptureMode.PRODUCT) {
+                // Tombol utama: Shutter bundar (Produk / Kode) atau Start/Stop (QRIS / Wajah)
+                if (captureMode == CaptureMode.PRODUCT || captureMode == CaptureMode.CODE) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -733,8 +792,8 @@ private fun ActiveCameraContent() {
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Jepret & Cari Produk",
+                                imageVector = if (captureMode == CaptureMode.CODE) Icons.Rounded.Code else Icons.Rounded.Search,
+                                contentDescription = if (captureMode == CaptureMode.CODE) "Jepret & Analisis Kode" else "Jepret & Cari Produk",
                                 tint = BgDark,
                                 modifier = Modifier.size(28.dp)
                             )

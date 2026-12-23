@@ -73,10 +73,12 @@ fun FaceOverlay(
             } else {
                 val boxWidth = when (captureMode) {
                     CaptureMode.QRIS -> size.width * 0.68f
+                    CaptureMode.CODE -> size.width * 0.88f
                     else -> size.width * 0.76f
                 }
                 val boxHeight = when (captureMode) {
                     CaptureMode.QRIS -> boxWidth
+                    CaptureMode.CODE -> (size.height * 0.34f).coerceAtMost(size.width * 0.72f)
                     else -> (size.height * 0.40f).coerceAtMost(size.width * 0.98f)
                 }
                 val left = (size.width - boxWidth) / 2f
@@ -140,9 +142,11 @@ fun FaceOverlay(
             val hintText = when {
                 isLocked -> "Hasil siap — ketuk Scan Lagi untuk memindai objek baru"
                 isScanning && captureMode == CaptureMode.PRODUCT -> "Menganalisis objek di kotak siku..."
+                isScanning && captureMode == CaptureMode.CODE -> "Menganalisis query SQL / kode..."
                 isScanning && captureMode == CaptureMode.QRIS -> "Memindai kode QRIS..."
                 isScanning && captureMode == CaptureMode.FACE -> "Mendeteksi wajah (100% offline)..."
                 captureMode == CaptureMode.PRODUCT -> "Arahkan produk ke kotak, lalu ketuk tombol jepret"
+                captureMode == CaptureMode.CODE -> "Arahkan query SQL / kode ke kotak, lalu ketuk jepret"
                 captureMode == CaptureMode.QRIS -> "Arahkan kode QRIS ke dalam kotak"
                 else -> "Arahkan wajah ke kotak (100% offline)"
             }
@@ -153,7 +157,7 @@ fun FaceOverlay(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 92.dp)
+                    .padding(top = 104.dp)
                     .clip(RoundedCornerShape(50))
                     .background(SurfaceDark.copy(alpha = 0.72f))
                     .padding(horizontal = 14.dp, vertical = 6.dp)
