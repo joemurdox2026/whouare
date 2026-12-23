@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -18,7 +19,6 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +32,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Code
@@ -49,13 +50,11 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,13 +74,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.whouare.app.R
+import com.whouare.app.ml.AskMeClient
+import com.whouare.app.ml.AskMeResult
 import com.whouare.app.ml.BarcodeProductClient
 import com.whouare.app.ml.BarcodeProductInfo
 import com.whouare.app.ml.BuildingAnalysisResult
@@ -104,7 +104,7 @@ import com.whouare.app.ml.QrisSafetyLevel
 import com.whouare.app.ml.QrisSecurityAiClient
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
-import com.whouare.app.ml.SecureKeyStore
+import com.whouare.app.ui.components.AskMeResultSheet
 import com.whouare.app.ui.components.BuildingResultSheet
 import com.whouare.app.ui.components.CodeResultSheet
 import com.whouare.app.ui.components.FaceOverlay
@@ -125,7 +125,13 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
 @Composable
-fun CameraScanScreen() {
+fun CameraScanScreen(
+    initialMode: CaptureMode = CaptureMode.PRODUCT,
+    geminiApiKey: String = "",
+    geminiModel: String = GeminiVisionClient.DEFAULT_MODEL,
+    onOpenSettings: () -> Unit = {},
+    onBackToHome: () -> Unit = {}
+) {
     val context = LocalContext.current
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -149,38 +155,48 @@ fun CameraScanScreen() {
     }
 
     if (hasCameraPermission) {
-        ActiveCameraContent()
+        ActiveCameraContent(
+            initialMode = initialMode,
+            geminiApiKey = geminiApiKey,
+            geminiModel = geminiModel,
+            onOpenSettings = onOpenSettings,
+            onBackToHome = onBackToHome
+        )
     } else {
+        BackHandler(onBack = onBackToHome)
         PermissionRequestView(
             onRequestPermission = {
                 permissionLauncher.launch(Manifest.permission.CAMERA)
-            }
+            },
+            onBackToHome = onBackToHome
         )
     }
 }
 
 @Composable
-private fun ActiveCameraContent() {
+private fun ActiveCameraContent(
+    initialMode: CaptureMode,
+    geminiApiKey: String,
+    geminiModel: String,
+    onOpenSettings: () -> Unit,
+    onBackToHome: () -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Default: mode Produk (Google Lens) + kamera belakang
-    var captureMode by remember { mutableStateOf(CaptureMode.PRODUCT) }
-    var useFrontCamera by remember { mutableStateOf(false) }
+    var captureMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var useFrontCamera by remember(initialMode) { mutableStateOf(false) }
     var isTorchOn by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
-
-    var geminiApiKey by remember { mutableStateOf(SecureKeyStore.loadApiKey(context)) }
-    var geminiModel by remember { mutableStateOf(SecureKeyStore.loadModel(context)) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
 
     // State untuk mode QRIS & Wajah
     var isScanning by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
 
-    // State untuk mode Produk, Kode (SQL/Code), & Gedung (GPS + OpenStreetMap + AI)
+    // State untuk mode Produk, Ask Me, Kode (SQL/Code), & Gedung (GPS + OpenStreetMap + AI)
     var showLensSheet by remember { mutableStateOf(false) }
+    var showAskMeSheet by remember { mutableStateOf(false) }
     var showCodeSheet by remember { mutableStateOf(false) }
     var showBuildingSheet by remember { mutableStateOf(false) }
     var isLensAnalyzing by remember { mutableStateOf(false) }
@@ -190,6 +206,8 @@ private fun ActiveCameraContent() {
     var lensBarcodeInfo by remember { mutableStateOf<BarcodeProductInfo?>(null) }
     var lensWikiResponse by remember { mutableStateOf<ObjectSearchResponse?>(null) }
     var isLoadingWiki by remember { mutableStateOf(false) }
+    var askMeResult by remember { mutableStateOf<AskMeResult?>(null) }
+    var askMeError by remember { mutableStateOf<String?>(null) }
     var codeResult by remember { mutableStateOf<CodeAnalysisResult?>(null) }
     var codeError by remember { mutableStateOf<String?>(null) }
     var buildingResult by remember { mutableStateOf<BuildingAnalysisResult?>(null) }
@@ -199,7 +217,18 @@ private fun ActiveCameraContent() {
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        // Izin diproses; pengguna dapat langsung mengetuk tombol jepret Gedung
+        // Permission processed; user can tap Building shutter
+    }
+
+    LaunchedEffect(initialMode) {
+        if (initialMode == CaptureMode.BUILDING && !LocationHelper.hasLocationPermission(context)) {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
     }
 
     val stabilizer = remember { ResultStabilizer() }
@@ -225,6 +254,8 @@ private fun ActiveCameraContent() {
         lensObjectResult = null
         lensBarcodeInfo = null
         lensWikiResponse = null
+        askMeResult = null
+        askMeError = null
         codeResult = null
         codeError = null
         buildingResult = null
@@ -233,8 +264,17 @@ private fun ActiveCameraContent() {
         isAskingAi = false
         isLensAnalyzing = false
         showLensSheet = false
+        showAskMeSheet = false
         showCodeSheet = false
         showBuildingSheet = false
+    }
+
+    BackHandler {
+        if (showLensSheet || showAskMeSheet || showCodeSheet || showBuildingSheet) {
+            clearLensSnapshot()
+        } else {
+            onBackToHome()
+        }
     }
 
     fun loadWikiSummary(query: String) {
@@ -358,6 +398,43 @@ private fun ActiveCameraContent() {
                     )
                 }
                 buildingResult = result
+                isLensAnalyzing = false
+            }
+            return
+        }
+
+        // Branch for Ask Me mode (scan & solve any question with AI)
+        if (currentCaptureMode == CaptureMode.ASK_ME) {
+            lensPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+            lensPreviewBitmap = payload.previewBitmap
+            lensJpegBytes = payload.jpegBytes
+            askMeResult = null
+            askMeError = null
+            lensChatMessages = emptyList()
+            showAskMeSheet = true
+            isLensAnalyzing = true
+
+            coroutineScope.launch {
+                val key = currentApiKey.trim()
+                val jpeg = payload.jpegBytes
+                if (key.isNotEmpty() && jpeg != null) {
+                    val aiRes = withContext(Dispatchers.IO) {
+                        AskMeClient.analyzeQuestionImage(jpeg, key, currentModel)
+                    }
+                    aiRes.fold(
+                        onSuccess = { askMeResult = it },
+                        onFailure = {
+                            askMeError = it.message
+                            askMeResult = AskMeClient.buildOfflineFallback(
+                                payload.offlineFallback?.detectedTextLines.orEmpty()
+                            )
+                        }
+                    )
+                } else {
+                    askMeResult = AskMeClient.buildOfflineFallback(
+                        payload.offlineFallback?.detectedTextLines.orEmpty()
+                    )
+                }
                 isLensAnalyzing = false
             }
             return
@@ -577,12 +654,12 @@ private fun ActiveCameraContent() {
             } else null,
             captureMode = captureMode,
             isScanning = isScanning || isLensAnalyzing,
-            isLocked = (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.CODE && captureMode != CaptureMode.BUILDING && analysisResult.isLocked) ||
-                ((showLensSheet || showCodeSheet || showBuildingSheet) && !isLensAnalyzing),
+            isLocked = (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.ASK_ME && captureMode != CaptureMode.CODE && captureMode != CaptureMode.BUILDING && analysisResult.isLocked) ||
+                ((showLensSheet || showAskMeSheet || showCodeSheet || showBuildingSheet) && !isLensAnalyzing),
             color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
-        // Top Bar (hanya judul whouare bersih tanpa subtitle yang bertumpuk + ikon aksi)
+        // Top Bar: Back to Home + Mode Title (clean single line) + Action Icons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -592,23 +669,41 @@ private fun ActiveCameraContent() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                color = TextPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IconButton(
+                    onClick = onBackToHome,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(SurfaceDark.copy(alpha = 0.78f))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Home",
+                        tint = TextPrimary
+                    )
+                }
+
+                Text(
+                    text = captureMode.label,
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(
-                    onClick = { showSettingsDialog = true },
+                    onClick = onOpenSettings,
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(SurfaceDark.copy(alpha = 0.78f))
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Pengaturan Vision AI",
+                        contentDescription = "AI Vision Settings",
                         tint = if (geminiApiKey.isNotBlank()) AccentEmerald else WarningAmber
                     )
                 }
@@ -650,8 +745,42 @@ private fun ActiveCameraContent() {
             }
         }
 
-        // Bottom Area: BuildingResultSheet / CodeResultSheet / LensResultSheet ATAU Kontrol Kamera & Kartu QRIS/Wajah
-        if (showBuildingSheet) {
+        // Bottom Area: AskMeResultSheet / BuildingResultSheet / CodeResultSheet / LensResultSheet OR Controls
+        if (showAskMeSheet) {
+            AskMeResultSheet(
+                snapshotBitmap = lensPreviewBitmap,
+                isAnalyzing = isLensAnalyzing,
+                askMeResult = askMeResult,
+                errorMessage = askMeError,
+                hasApiKey = geminiApiKey.isNotBlank(),
+                chatMessages = lensChatMessages,
+                isAskingAi = isAskingAi,
+                onCopyText = { text ->
+                    copyToClipboard(context, "Ask Me Answer", text)
+                },
+                onAskQuestion = { question ->
+                    val jpeg = lensJpegBytes
+                    val key = currentApiKey.trim()
+                    if (jpeg == null || key.isEmpty()) return@AskMeResultSheet
+                    isAskingAi = true
+                    coroutineScope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            GeminiVisionClient.askFollowUpAboutImage(jpeg, question, key, currentModel)
+                        }
+                        val msg = res.fold(
+                            onSuccess = { LensChatMessage(question, it, isError = false) },
+                            onFailure = { LensChatMessage(question, "Failed: ${it.message}", isError = true) }
+                        )
+                        lensChatMessages = lensChatMessages + msg
+                        isAskingAi = false
+                    }
+                },
+                onDismiss = { clearLensSnapshot() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
+        } else if (showBuildingSheet) {
             BuildingResultSheet(
                 snapshotBitmap = lensPreviewBitmap,
                 isAnalyzing = isLensAnalyzing,
@@ -783,7 +912,7 @@ private fun ActiveCameraContent() {
                         isAskingAi = false
                     }
                 },
-                onOpenSettings = { showSettingsDialog = true },
+                onOpenSettings = onOpenSettings,
                 onDismiss = { clearLensSnapshot() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -795,11 +924,11 @@ private fun ActiveCameraContent() {
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Tampilkan ResultCard hanya untuk mode QRIS / Wajah
+                // Show ResultCard only for QRIS / Face Scan modes
                 if (captureMode == CaptureMode.QRIS || captureMode == CaptureMode.FACE) {
                     ResultCard(
                         result = analysisResult,
@@ -807,79 +936,26 @@ private fun ActiveCameraContent() {
                     )
                 }
 
-                // Selector Mode ala Google Lens (scrollable): Produk | QRIS | Wajah | Kode | Gedung
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(SurfaceDark.copy(alpha = 0.85f))
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
-                        .horizontalScroll(rememberScrollState())
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    CaptureMode.entries.forEach { mode ->
-                        val selected = mode == captureMode
-                        val icon = when (mode) {
-                            CaptureMode.PRODUCT -> Icons.Rounded.Search
-                            CaptureMode.QRIS -> Icons.Rounded.QrCodeScanner
-                            CaptureMode.FACE -> Icons.Rounded.Face
-                            CaptureMode.CODE -> Icons.Rounded.Code
-                            CaptureMode.BUILDING -> Icons.Rounded.Apartment
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) AccentCyan else Color.Transparent)
-                                .clickable {
-                                    captureMode = mode
-                                    isScanning = false
-                                    stabilizer.reset()
-                                    analysisResult = FaceAnalysisResult()
-                                    clearLensSnapshot()
-                                    if (mode == CaptureMode.BUILDING && !LocationHelper.hasLocationPermission(context)) {
-                                        locationPermissionLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION
-                                            )
-                                        )
-                                    }
-                                }
-                                .padding(horizontal = 11.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = mode.label,
-                                tint = if (selected) BgDark else TextPrimary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = mode.label,
-                                color = if (selected) BgDark else TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-
-                // Tombol utama: Shutter bundar (Produk / Kode / Gedung) atau Start/Stop (QRIS / Wajah)
+                // Main Action: Circular Shutter (Product / Ask Me / Code / Building) or Start/Stop (QRIS / Face Scan)
                 val isShutterMode = captureMode == CaptureMode.PRODUCT ||
+                    captureMode == CaptureMode.ASK_ME ||
                     captureMode == CaptureMode.CODE ||
                     captureMode == CaptureMode.BUILDING
 
                 if (isShutterMode) {
+                    val shutterAccent = when (captureMode) {
+                        CaptureMode.ASK_ME -> Color(0xFFA78BFA)
+                        else -> AccentCyan
+                    }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(74.dp)
+                            .size(76.dp)
                             .clip(CircleShape)
                             .border(4.dp, Color.White, CircleShape)
                             .padding(6.dp)
                             .clip(CircleShape)
-                            .background(if (isLensAnalyzing) AccentEmerald else AccentCyan)
+                            .background(if (isLensAnalyzing) AccentEmerald else shutterAccent)
                             .clickable(enabled = !isLensAnalyzing) {
                                 isLensAnalyzing = true
                                 faceAnalyzer.requestProductCapture()
@@ -894,17 +970,19 @@ private fun ActiveCameraContent() {
                         } else {
                             Icon(
                                 imageVector = when (captureMode) {
+                                    CaptureMode.ASK_ME -> Icons.Rounded.AutoAwesome
                                     CaptureMode.CODE -> Icons.Rounded.Code
                                     CaptureMode.BUILDING -> Icons.Rounded.Apartment
                                     else -> Icons.Rounded.Search
                                 },
                                 contentDescription = when (captureMode) {
-                                    CaptureMode.CODE -> "Jepret & Analisis Kode"
-                                    CaptureMode.BUILDING -> "Jepret & Identifikasi Gedung"
-                                    else -> "Jepret & Cari Produk"
+                                    CaptureMode.ASK_ME -> "Snap & Solve Question"
+                                    CaptureMode.CODE -> "Snap & Analyze Code"
+                                    CaptureMode.BUILDING -> "Snap & Identify Building"
+                                    else -> "Snap & Search Product"
                                 },
                                 tint = BgDark,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(29.dp)
                             )
                         }
                     }
@@ -969,78 +1047,6 @@ private fun ActiveCameraContent() {
         }
     }
 
-    // Dialog pengaturan Gemini Vision AI (terenkripsi Android Keystore AES-256-GCM)
-    if (showSettingsDialog) {
-        var keyDraft by remember(showSettingsDialog) { mutableStateOf(geminiApiKey) }
-        var modelDraft by remember(showSettingsDialog) { mutableStateOf(geminiModel) }
-
-        AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
-            containerColor = SurfaceDark,
-            titleContentColor = TextPrimary,
-            textContentColor = TextSecondary,
-            title = {
-                Text("Pengaturan Vision AI (Google Lens)", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Masukkan Gemini API Key dari Google AI Studio agar mode Produk bisa mengenali benda secara akurat dan menjawab pertanyaan lanjutan seperti Google Lens.",
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = keyDraft,
-                        onValueChange = { keyDraft = it },
-                        label = { Text("Gemini API Key") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = modelDraft,
-                        onValueChange = { modelDraft = it },
-                        label = { Text("Model Gemini") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "Privasi: API Key dienkripsi dengan Android Keystore (AES-256-GCM) di HP ini. Foto wajah manusia TIDAK PERNAH dikirim ke cloud.",
-                        fontSize = 11.sp,
-                        color = AccentEmerald,
-                        lineHeight = 15.sp
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmedKey = keyDraft.trim()
-                        val trimmedModel = modelDraft.trim().ifBlank { GeminiVisionClient.DEFAULT_MODEL }
-                        geminiApiKey = trimmedKey
-                        geminiModel = trimmedModel
-                        SecureKeyStore.saveApiKey(context, trimmedKey)
-                        SecureKeyStore.saveModel(context, trimmedModel)
-                        showSettingsDialog = false
-                        Toast.makeText(
-                            context,
-                            if (trimmedKey.isNotBlank()) "Vision AI diaktifkan (key terenkripsi)" else "Vision AI dinonaktifkan",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = BgDark)
-                ) {
-                    Text("Simpan", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSettingsDialog = false }) {
-                    Text("Batal", color = TextSecondary)
-                }
-            }
-        )
-    }
 }
 
 private fun buildObjectSearchQuery(objectResult: ObjectAnalysisResult): String {
@@ -1111,7 +1117,8 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 
 @Composable
 private fun PermissionRequestView(
-    onRequestPermission: () -> Unit
+    onRequestPermission: () -> Unit,
+    onBackToHome: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1157,6 +1164,10 @@ private fun PermissionRequestView(
                 text = stringResource(R.string.grant_permission),
                 fontWeight = FontWeight.Bold
             )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        TextButton(onClick = onBackToHome) {
+            Text("Back to Home", color = TextSecondary)
         }
     }
 }

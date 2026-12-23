@@ -73,12 +73,12 @@ fun FaceOverlay(
             } else {
                 val boxWidth = when (captureMode) {
                     CaptureMode.QRIS -> size.width * 0.68f
-                    CaptureMode.CODE -> size.width * 0.88f
+                    CaptureMode.CODE, CaptureMode.ASK_ME -> size.width * 0.88f
                     else -> size.width * 0.76f
                 }
                 val boxHeight = when (captureMode) {
                     CaptureMode.QRIS -> boxWidth
-                    CaptureMode.CODE -> (size.height * 0.34f).coerceAtMost(size.width * 0.72f)
+                    CaptureMode.CODE, CaptureMode.ASK_ME -> (size.height * 0.34f).coerceAtMost(size.width * 0.72f)
                     else -> (size.height * 0.40f).coerceAtMost(size.width * 0.98f)
                 }
                 val left = (size.width - boxWidth) / 2f
@@ -140,17 +140,19 @@ fun FaceOverlay(
 
         if (boundingBox == null) {
             val hintText = when {
-                isLocked -> "Hasil siap — ketuk Scan Lagi untuk memindai objek baru"
-                isScanning && captureMode == CaptureMode.PRODUCT -> "Menganalisis objek di kotak siku..."
-                isScanning && captureMode == CaptureMode.CODE -> "Menganalisis query SQL / kode..."
-                isScanning && captureMode == CaptureMode.BUILDING -> "Mengidentifikasi gedung & lokasi..."
-                isScanning && captureMode == CaptureMode.QRIS -> "Memindai kode QRIS..."
-                isScanning && captureMode == CaptureMode.FACE -> "Mendeteksi wajah (100% offline)..."
-                captureMode == CaptureMode.PRODUCT -> "Arahkan produk ke kotak, lalu ketuk tombol jepret"
-                captureMode == CaptureMode.CODE -> "Arahkan query SQL / kode ke kotak, lalu ketuk jepret"
-                captureMode == CaptureMode.BUILDING -> "Arahkan ke gedung / papan nama, lalu ketuk jepret"
-                captureMode == CaptureMode.QRIS -> "Arahkan kode QRIS ke dalam kotak"
-                else -> "Arahkan wajah ke kotak (100% offline)"
+                isLocked -> "Result ready — close sheet to scan again"
+                isScanning && captureMode == CaptureMode.PRODUCT -> "Analyzing object in focus box..."
+                isScanning && captureMode == CaptureMode.ASK_ME -> "Reading & solving question with AI..."
+                isScanning && captureMode == CaptureMode.CODE -> "Analyzing SQL query / code..."
+                isScanning && captureMode == CaptureMode.BUILDING -> "Identifying building & location..."
+                isScanning && captureMode == CaptureMode.QRIS -> "Scanning QRIS / QR code..."
+                isScanning && captureMode == CaptureMode.FACE -> "Detecting face (100% offline)..."
+                captureMode == CaptureMode.PRODUCT -> "Point at product, then tap shutter"
+                captureMode == CaptureMode.ASK_ME -> "Point at any question, then tap shutter"
+                captureMode == CaptureMode.CODE -> "Point at SQL query / code, then tap shutter"
+                captureMode == CaptureMode.BUILDING -> "Point at building / sign, then tap shutter"
+                captureMode == CaptureMode.QRIS -> "Align QRIS / QR code inside the box"
+                else -> "Align face inside the box (100% offline)"
             }
             Text(
                 text = hintText,

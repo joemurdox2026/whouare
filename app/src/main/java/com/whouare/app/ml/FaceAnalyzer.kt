@@ -85,7 +85,10 @@ class FaceAnalyzer(
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
         val mode = captureModeProvider()
-        val isSingleShotMode = mode == CaptureMode.PRODUCT || mode == CaptureMode.CODE || mode == CaptureMode.BUILDING
+        val isSingleShotMode = mode == CaptureMode.PRODUCT ||
+            mode == CaptureMode.ASK_ME ||
+            mode == CaptureMode.CODE ||
+            mode == CaptureMode.BUILDING
         val shouldCaptureSnapshot = isSingleShotMode && productCaptureRequested.get()
         if (!shouldCaptureSnapshot && !isScanningProvider()) {
             imageProxy.close()
@@ -107,13 +110,13 @@ class FaceAnalyzer(
         val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
 
         when (mode) {
-            CaptureMode.PRODUCT, CaptureMode.CODE, CaptureMode.BUILDING -> {
+            CaptureMode.PRODUCT, CaptureMode.ASK_ME, CaptureMode.CODE, CaptureMode.BUILDING -> {
                 if (productCaptureRequested.compareAndSet(true, false)) {
                     handleSingleProductCapture(
                         imageProxy = imageProxy,
                         inputImage = inputImage,
                         rotationDegrees = rotationDegrees,
-                        isCodeMode = mode == CaptureMode.CODE || mode == CaptureMode.BUILDING
+                        isCodeMode = mode == CaptureMode.ASK_ME || mode == CaptureMode.CODE || mode == CaptureMode.BUILDING
                     )
                 } else {
                     imageProxy.close()
