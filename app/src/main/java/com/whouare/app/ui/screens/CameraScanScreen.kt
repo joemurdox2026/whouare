@@ -833,7 +833,7 @@ private fun ActiveCameraContent(
                 chatMessages = lensChatMessages,
                 isAskingAi = isAskingAi,
                 onCopyText = { text ->
-                    copyToClipboard(context, "Kode whouare", text)
+                    copyToClipboard(context, "Kode whoareu", text)
                 },
                 onAskQuestion = { question ->
                     val jpeg = lensJpegBytes
@@ -873,7 +873,7 @@ private fun ActiveCameraContent(
                         lensBarcodeInfo?.let { appendLine(formatBarcodeCopyText(it)) }
                         lensObjectResult?.let { appendLine(formatObjectCopyText(it)) }
                     }.trim()
-                    if (text.isNotBlank()) copyToClipboard(context, "Hasil whouare", text)
+                    if (text.isNotBlank()) copyToClipboard(context, "Hasil whoareu", text)
                 },
                 onSearchMore = {
                     val query = when {

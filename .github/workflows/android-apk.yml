@@ -36,13 +36,13 @@ jobs:
       - name: Run unit tests & build debug APK
         run: |
           gradle testDebugUnitTest assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/whouare.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/whoareu.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: whouare
-          path: app/build/outputs/apk/debug/whouare.apk
+          name: whoareu
+          path: app/build/outputs/apk/debug/whoareu.apk
           if-no-files-found: error
 
       - name: Publish direct APK download release
@@ -50,15 +50,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-debug
-          name: "whouare (Debug APK Terbaru)"
+          name: "whoareu (Debug APK Terbaru)"
           body: |
             Build APK otomatis dari commit `${{ github.sha }}`.
 
             **Cara install di HP Android:**
-            1. Unduh file `whouare.apk` di bawah ini.
-            2. Buka file `whouare.apk` dari notifikasi / File Manager.
+            1. Unduh file `whoareu.apk` di bawah ini.
+            2. Buka file `whoareu.apk` dari notifikasi / File Manager.
             3. Jika diminta, izinkan **"Install dari sumber tidak dikenal"** untuk browser Anda.
             4. Setelah terpasang, pemindaian wajah/benda/QRIS berjalan **offline** tanpa menyimpan data.
           prerelease: true
           make_latest: "true"
-          files: app/build/outputs/apk/debug/whouare.apk
+          files: app/build/outputs/apk/debug/whoareu.apk

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">whouare</string>
+    <string name="app_name">whoareu</string>
     <string name="privacy_badge">Scan Offline • Tidak Ada Data Disimpan</string>
     <string name="camera_permission_title">Izin Kamera Diperlukan</string>
-    <string name="camera_permission_desc">Aplikasi whouare memerlukan akses kamera untuk menganalisis wajah (umur, jenis kelamin, mood) atau benda &amp; buku secara langsung di perangkat. Gambar tidak pernah disimpan atau dikirim ke internet.</string>
+    <string name="camera_permission_desc">Aplikasi whoareu memerlukan akses kamera untuk menganalisis wajah (umur, jenis kelamin, mood) atau benda &amp; buku secara langsung di perangkat. Gambar tidak pernah disimpan atau dikirim ke internet.</string>
     <string name="grant_permission">Izinkan Kamera</string>
 </resources>

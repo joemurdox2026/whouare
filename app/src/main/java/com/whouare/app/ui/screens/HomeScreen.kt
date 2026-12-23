@@ -25,14 +25,21 @@ import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +124,8 @@ fun HomeScreen(
     onSelectMode: (CaptureMode) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    var showAboutDialog by remember { mutableStateOf(false) }
+
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
             Color(0xFF0B1220),
@@ -158,9 +167,12 @@ fun HomeScreen(
                     )
                 }
 
-                Box(contentAlignment = Alignment.TopEnd) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(
-                        onClick = onOpenSettings,
+                        onClick = { showAboutDialog = true },
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
@@ -168,20 +180,38 @@ fun HomeScreen(
                             .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "AI Settings",
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = "About",
                             tint = TextPrimary,
                             modifier = Modifier.size(21.dp)
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 8.dp, end = 8.dp)
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(if (hasApiKey) AccentEmerald else WarningAmber)
-                            .border(1.5.dp, BgDark, CircleShape)
-                    )
+
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(SurfaceDark)
+                                .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "AI Settings",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(if (hasApiKey) AccentEmerald else WarningAmber)
+                                .border(1.5.dp, BgDark, CircleShape)
+                        )
+                    }
                 }
             }
 
@@ -258,6 +288,41 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            containerColor = SurfaceDark,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = "About ${stringResource(R.string.app_name)}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Version 1.0.0",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "copyright (c) t.n.2026",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAboutDialog = false }) {
+                    Text("Close", color = AccentCyan, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 
