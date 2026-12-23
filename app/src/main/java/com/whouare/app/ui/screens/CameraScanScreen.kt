@@ -1,7 +1,9 @@
 package com.whouare.app.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -23,24 +25,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,7 +69,11 @@ import androidx.core.content.ContextCompat
 import com.whouare.app.R
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.FaceAnalyzer
+import com.whouare.app.ml.ObjectAnalysisResult
+import com.whouare.app.ml.ObjectSearchClient
+import com.whouare.app.ml.ObjectSearchResponse
 import com.whouare.app.ml.ResultStabilizer
+import com.whouare.app.ml.ScanMode
 import com.whouare.app.ui.components.FaceOverlay
 import com.whouare.app.ui.components.ResultCard
 import com.whouare.app.ui.theme.AccentCyan
@@ -67,6 +82,10 @@ import com.whouare.app.ui.theme.BgDark
 import com.whouare.app.ui.theme.SurfaceDark
 import com.whouare.app.ui.theme.TextPrimary
 import com.whouare.app.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 @Composable
@@ -108,12 +127,18 @@ fun CameraScanScreen() {
 private fun ActiveCameraContent() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
 
-    var useFrontCamera by remember { mutableStateOf(true) }
+    var useFrontCamera by remember { mutableStateOf(false) }
+    var isScanning by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
-    val stabilizer = remember { ResultStabilizer() }
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchResponse by remember { mutableStateOf<ObjectSearchResponse?>(null) }
 
+    val stabilizer = remember { ResultStabilizer() }
     val currentFrontCamera by rememberUpdatedState(useFrontCamera)
+    val currentScanning by rememberUpdatedState(isScanning)
 
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -128,10 +153,16 @@ private fun ActiveCameraContent() {
         FaceAnalyzer(
             context = context,
             isFrontCameraProvider = { currentFrontCamera },
-            isPausedProvider = { false },
+            isScanningProvider = { currentScanning },
             onResult = { rawResult ->
                 mainExecutor.execute {
-                    analysisResult = stabilizer.update(rawResult)
+                    if (!currentScanning) return@execute
+                    val updated = stabilizer.update(rawResult)
+                    analysisResult = updated
+                    // Jika informasi sudah terkunci/diperoleh, hentikan pemindaian otomatis sampai Start ditekan lagi
+                    if (updated.isLocked) {
+                        isScanning = false
+                    }
                 }
             }
         )
@@ -139,7 +170,6 @@ private fun ActiveCameraContent() {
 
     DisposableEffect(Unit) {
         onDispose {
-            // Hapus hasil dari memori saat layar ditutup
             stabilizer.reset()
             analysisResult = FaceAnalysisResult()
             faceAnalyzer.close()
@@ -187,6 +217,12 @@ private fun ActiveCameraContent() {
             }
         }
     }
+
+    // Fitur Search HANYA berlaku untuk objek bukan manusia (ScanMode.OBJECT yang sudah terkunci)
+    val canSearchObject = analysisResult.mode == ScanMode.OBJECT &&
+        analysisResult.isLocked &&
+        analysisResult.objectResult != null &&
+        analysisResult.objectResult?.primaryName != "Tidak Dikenali"
 
     Box(
         modifier = Modifier
@@ -237,54 +273,206 @@ private fun ActiveCameraContent() {
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (analysisResult.isLocked) {
-                    IconButton(
-                        onClick = {
-                            stabilizer.reset()
-                            analysisResult = FaceAnalysisResult()
-                        },
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(SurfaceDark.copy(alpha = 0.78f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Pindai Ulang",
-                            tint = AccentCyan
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = {
-                        stabilizer.reset()
-                        analysisResult = FaceAnalysisResult()
-                        useFrontCamera = !useFrontCamera
-                    },
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(SurfaceDark.copy(alpha = 0.78f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cameraswitch,
-                        contentDescription = "Ganti Kamera",
-                        tint = TextPrimary
-                    )
-                }
+            IconButton(
+                onClick = {
+                    useFrontCamera = !useFrontCamera
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(SurfaceDark.copy(alpha = 0.78f))
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Cameraswitch,
+                    contentDescription = "Ganti Kamera",
+                    tint = TextPrimary
+                )
             }
         }
 
-        // Bottom result card (otomatis mengunci hasil stabil tanpa menekan tombol)
-        ResultCard(
-            result = analysisResult,
+        // Bottom result card + tombol Start & Search
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ResultCard(
+                result = analysisResult,
+                isScanning = isScanning
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        stabilizer.reset()
+                        analysisResult = FaceAnalysisResult()
+                        searchResponse = null
+                        showSearchDialog = false
+                        isScanning = true
+                    },
+                    enabled = !isScanning,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentCyan,
+                        contentColor = BgDark,
+                        disabledContainerColor = SurfaceDark.copy(alpha = 0.85f),
+                        disabledContentColor = TextSecondary
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isScanning) "Memindai..." else "Start",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Tombol Search hanya aktif untuk objek bukan manusia
+                if (canSearchObject) {
+                    Button(
+                        onClick = {
+                            val query = buildObjectSearchQuery(analysisResult.objectResult!!)
+                            showSearchDialog = true
+                            isSearching = true
+                            searchResponse = null
+                            coroutineScope.launch {
+                                val response = withContext(Dispatchers.IO) {
+                                    ObjectSearchClient.searchObject(query)
+                                }
+                                searchResponse = response
+                                isSearching = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentEmerald,
+                            contentColor = BgDark
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Search",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSearchDialog) {
+        val currentQuery = analysisResult.objectResult?.let(::buildObjectSearchQuery).orEmpty()
+        AlertDialog(
+            onDismissRequest = { showSearchDialog = false },
+            containerColor = SurfaceDark,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = searchResponse?.title ?: currentQuery.ifBlank { "Info Objek" },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                when {
+                    isSearching -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = AccentCyan,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp
+                            )
+                            Text("Mencari informasi detail untuk \"$currentQuery\"...")
+                        }
+                    }
+                    searchResponse != null -> {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = searchResponse?.summary ?: searchResponse?.errorMessage.orEmpty(),
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                            searchResponse?.sourceName?.let { src ->
+                                Text(
+                                    text = "Sumber: $src (hanya teks nama objek yang dikirim)",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(
+                    onClick = {
+                        val targetUrl = searchResponse?.pageUrl ?: run {
+                            val encoded = URLEncoder.encode(currentQuery, "UTF-8")
+                            "https://www.google.com/search?q=$encoded"
+                        }
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInBrowser,
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Buka di Browser", color = AccentCyan)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSearchDialog = false }) {
+                    Text("Tutup", color = TextSecondary)
+                }
+            }
         )
     }
+}
+
+private fun buildObjectSearchQuery(objectResult: ObjectAnalysisResult): String {
+    return when {
+        !objectResult.bookInfo?.title.isNullOrBlank() -> {
+            val parts = listOfNotNull(
+                objectResult.bookInfo?.title,
+                objectResult.bookInfo?.author
+            )
+            parts.joinToString(" ")
+        }
+        !objectResult.matchedBrandModel.isNullOrBlank() -> objectResult.matchedBrandModel
+        else -> objectResult.primaryName
+    }.trim()
 }
 
 @Composable

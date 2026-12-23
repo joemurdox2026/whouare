@@ -19,12 +19,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Dangerous
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -42,9 +47,12 @@ import com.whouare.app.ml.BookInfo
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.GenderLabel
 import com.whouare.app.ml.ObjectAnalysisResult
+import com.whouare.app.ml.QrisInfo
+import com.whouare.app.ml.QrisSafetyLevel
 import com.whouare.app.ml.ScanMode
 import com.whouare.app.ui.theme.AccentCyan
 import com.whouare.app.ui.theme.AccentEmerald
+import com.whouare.app.ui.theme.DangerRed
 import com.whouare.app.ui.theme.SurfaceDark
 import com.whouare.app.ui.theme.SurfaceElevated
 import com.whouare.app.ui.theme.TextPrimary
@@ -55,22 +63,36 @@ import kotlin.math.roundToInt
 @Composable
 fun ResultCard(
     result: FaceAnalysisResult,
+    isScanning: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val isObserving = result.mode != ScanMode.SEARCHING && !result.isLocked
+    val isObserving = isScanning && result.mode != ScanMode.SEARCHING && !result.isLocked
 
     val headerTitle = when {
+        result.isLocked && result.mode == ScanMode.QRIS -> "QRIS / QR • Selesai"
         result.isLocked && result.mode == ScanMode.FACE -> "Wajah • Hasil Pasti"
         result.isLocked && result.mode == ScanMode.OBJECT -> "Benda • Hasil Pasti"
         isObserving && result.mode == ScanMode.FACE -> "Mengamati Wajah..."
         isObserving && result.mode == ScanMode.OBJECT -> "Mengamati Benda..."
-        else -> "Arahkan ke Wajah atau Benda"
+        isScanning -> "Memindai... Arahkan Kamera"
+        else -> "Siap Memindai"
     }
 
     val headerColor = when {
+        result.isLocked && result.mode == ScanMode.QRIS -> when (result.qrisInfo?.safetyLevel) {
+            QrisSafetyLevel.DANGEROUS -> DangerRed
+            QrisSafetyLevel.CAUTION -> WarningAmber
+            QrisSafetyLevel.SAFE -> AccentEmerald
+            else -> AccentCyan
+        }
         result.isLocked -> AccentEmerald
-        isObserving -> AccentCyan
+        isScanning -> AccentCyan
         else -> TextSecondary
+    }
+
+    val borderColor = when {
+        result.isLocked -> headerColor.copy(alpha = 0.4f)
+        else -> Color.White.copy(alpha = 0.08f)
     }
 
     Column(
@@ -78,11 +100,7 @@ fun ResultCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(SurfaceDark.copy(alpha = 0.94f))
-            .border(
-                width = 1.dp,
-                color = if (result.isLocked) AccentEmerald.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(24.dp)
-            )
+            .border(1.dp, borderColor, RoundedCornerShape(24.dp))
             .padding(16.dp)
     ) {
         Row(
@@ -93,10 +111,10 @@ fun ResultCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (result.isLocked) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
+                        imageVector = if (result.mode == ScanMode.QRIS) Icons.Rounded.QrCode2 else Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = AccentEmerald,
-                        modifier = Modifier.size(15.dp)
+                        tint = headerColor,
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
@@ -123,7 +141,7 @@ fun ResultCard(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Tidak Disimpan",
+                    text = "Scan Offline",
                     color = AccentEmerald,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
@@ -147,11 +165,35 @@ fun ResultCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         when {
+            result.mode == ScanMode.QRIS && result.isLocked -> QrisResultContent(result.qrisInfo)
             result.mode == ScanMode.OBJECT && result.isLocked -> ObjectResultContent(result.objectResult)
             result.mode == ScanMode.FACE && result.isLocked -> FaceResultContent(result)
             isObserving -> ObservingPlaceholder(mode = result.mode)
-            else -> FaceResultContent(result)
+            isScanning -> IdlePlaceholder(
+                text = "Arahkan kamera ke wajah, benda (mobil/motor/buku/remote), atau kode QRIS."
+            )
+            else -> IdlePlaceholder(
+                text = "Tekan tombol Start untuk memulai pemindaian. Pemindaian berhenti otomatis setelah hasil didapat."
+            )
         }
+    }
+}
+
+@Composable
+private fun IdlePlaceholder(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceElevated)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = text,
+            color = TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
     }
 }
 
@@ -173,6 +215,130 @@ private fun ObservingPlaceholder(mode: ScanMode) {
             color = TextSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp
+        )
+    }
+}
+
+@Composable
+private fun QrisResultContent(qris: QrisInfo?) {
+    if (qris == null) {
+        IdlePlaceholder("QR tidak dapat dibaca.")
+        return
+    }
+
+    val (badgeColor, badgeIcon) = when (qris.safetyLevel) {
+        QrisSafetyLevel.SAFE -> AccentEmerald to Icons.Rounded.VerifiedUser
+        QrisSafetyLevel.CAUTION -> WarningAmber to Icons.Rounded.Warning
+        QrisSafetyLevel.DANGEROUS -> DangerRed to Icons.Rounded.Dangerous
+        QrisSafetyLevel.INFO -> AccentCyan to Icons.Rounded.Info
+    }
+
+    // Badge klasifikasi keamanan QRIS
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(badgeColor.copy(alpha = 0.16f))
+            .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = badgeIcon,
+            contentDescription = qris.safetyLevel.label,
+            tint = badgeColor,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column {
+            Text(
+                text = "Klasifikasi Keamanan",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+            Text(
+                text = qris.safetyLevel.label,
+                color = badgeColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    if (qris.isQris) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            qris.merchantName?.let { MetaRow("Merchant", it) }
+            qris.merchantCity?.let { MetaRow("Kota", it) }
+            qris.nmid?.let { MetaRow("NMID", it) }
+            qris.qrType?.let { MetaRow("Tipe QRIS", it) }
+            qris.amount?.let { MetaRow("Nominal", "${qris.currency ?: "IDR"} $it") }
+            qris.providerHint?.let { MetaRow("Penyedia", it) }
+            qris.billNumber?.let { MetaRow("No. Tagihan", it) }
+            qris.terminalId?.let { MetaRow("Terminal ID", it) }
+            qris.crcValid?.let { valid ->
+                MetaRow(
+                    "Checksum CRC-16",
+                    if (valid) "Valid (${qris.crcValue})" else "TIDAK VALID (${qris.crcValue})"
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Column {
+                Text(
+                    text = "Isi QR",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = qris.rawPayload,
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    if (qris.safetyReasons.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            qris.safetyReasons.take(4).forEach { reason ->
+                Text(
+                    text = "• $reason",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp
+                )
+            }
+        }
+    }
+
+    if (qris.isQris) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Selalu cocokkan nama merchant & nominal di aplikasi bank/e-wallet sebelum membayar.",
+            color = WarningAmber.copy(alpha = 0.85f),
+            fontSize = 10.sp,
+            lineHeight = 13.sp
         )
     }
 }
@@ -204,8 +370,6 @@ private fun FaceResultContent(result: FaceAnalysisResult) {
         }
     }
 
-    val missingAgeOrGenderModel = !result.age.modelAvailable || !result.gender.modelAvailable
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -236,23 +400,13 @@ private fun FaceResultContent(result: FaceAnalysisResult) {
         modifier = Modifier.fillMaxWidth()
     )
 
-    Spacer(modifier = Modifier.height(10.dp))
-
-    if (missingAgeOrGenderModel) {
-        Text(
-            text = "Info: Mood & deteksi benda aktif offline via ML Kit. Tambahkan age_model.tflite & gender_model.tflite di app/src/main/assets/ untuk estimasi Umur & Jenis Kelamin.",
-            color = WarningAmber.copy(alpha = 0.9f),
-            fontSize = 11.sp,
-            lineHeight = 15.sp
-        )
-    } else {
-        Text(
-            text = "Perkiraan visual on-device saja, bukan identifikasi identitas. Data hanya berada di memori sementara.",
-            color = TextSecondary,
-            fontSize = 11.sp,
-            lineHeight = 14.sp
-        )
-    }
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "Fitur Search tidak aktif untuk wajah manusia demi menjaga privasi. Data tidak disimpan.",
+        color = TextSecondary,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -358,7 +512,7 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(
-        text = "Mode offline: kategori benda dideteksi ML Kit Image Labeling; merek/model (mis. BYD Atto 1, Honda PCX) & info buku diekstrak dari teks yang terlihat di kamera.",
+        text = "Tekan tombol Search di bawah untuk mencari info detail objek ini di internet (hanya mengirim teks nama objek).",
         color = TextSecondary,
         fontSize = 11.sp,
         lineHeight = 14.sp
@@ -390,20 +544,14 @@ private fun BookInfoBlock(bookInfo: BookInfo) {
                 fontWeight = FontWeight.Medium
             )
         }
-        bookInfo.title?.let {
-            BookMetaRow(label = "Judul", value = it)
-        }
-        bookInfo.author?.let {
-            BookMetaRow(label = "Penulis", value = it)
-        }
-        bookInfo.publisher?.let {
-            BookMetaRow(label = "Penerbit", value = it)
-        }
+        bookInfo.title?.let { MetaRow("Judul", it) }
+        bookInfo.author?.let { MetaRow("Penulis", it) }
+        bookInfo.publisher?.let { MetaRow("Penerbit", it) }
     }
 }
 
 @Composable
-private fun BookMetaRow(label: String, value: String) {
+private fun MetaRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "$label: ",

@@ -1,21 +1,28 @@
 # whouare
 
-Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk menganalisis wajah atau benda secara **100% offline (on-device)** dengan **penguncian hasil otomatis** (tidak perlu menekan tombol):
+Aplikasi Android berbasis **Kotlin + Jetpack Compose + CameraX** untuk memindai wajah, benda, atau kode **QRIS** secara **on-device / offline**:
 
-1. **Mode Wajah** (saat wajah terdeteksi):
+1. **Tombol `Start`**: memulai pemindaian; begitu informasi berhasil didapat & terkunci, pemindaian **berhenti otomatis** sampai tombol **`Start`** ditekan kembali.
+2. **Mode QRIS / QR** (otomatis diprioritaskan saat QR terlihat):
+   - Ekstraksi detail EMVCo QRIS (**Merchant**, **Kota**, **NMID**, **Statis/Dinamis**, **Nominal**, **Penyedia**, **No. Tagihan**, **Terminal ID**, **Checksum CRC-16**).
+   - Klasifikasi keamanan struktural: **Aman (Struktur Valid)**, **Perlu Waspada**, **Berbahaya** (CRC rusak / tautan phishing / `.apk`), atau **QR Non-QRIS**.
+3. **Mode Wajah** (saat wajah terdeteksi):
    - **Umur** (median dari beberapa frame agar stabil)
    - **Jenis Kelamin** (voting mayoritas agar stabil)
    - **Mood** (voting mayoritas: Senang, Cukup Senang, Netral, Kurang Bersemangat, Mengantuk / Berkedip)
-2. **Mode Benda & Teks** (otomatis aktif saat bukan wajah):
+4. **Mode Benda & Teks** (otomatis aktif saat bukan QR/wajah):
    - **Kategori Benda** (Mobil, Sepeda Motor, Remote Kontrol, Buku, Buku Tulis, Laptop, dll.) melalui **ML Kit Image Labeling** offline
    - **Merek / Model Kendaraan** (contoh: *BYD Atto 1*, *Honda PCX*, *Yamaha NMAX*, dll.) & **Remote Kontrol TV/AC** melalui **ML Kit Text Recognition (OCR)** offline
    - **Detail Buku / Buku Tulis** (ekstraksi heuristik **Judul**, **Penulis**, dan **Penerbit** dari teks sampul/halaman)
+5. **Tombol `Search` (khusus objek bukan manusia)**:
+   - Hanya muncul saat objek non-manusia berhasil dipindai.
+   - Mengambil ringkasan detail dari Wikipedia (ID/EN) atau membuka pencarian browser — **hanya mengirim teks nama objek**, tidak pernah mengirim foto atau data wajah.
 
 ## Privasi & Tanpa Penyimpanan Data
-- **Tanpa izin `INTERNET`** — tidak ada data atau gambar yang dikirim ke server/media sosial mana pun.
+- **Pemindaian kamera & QRIS berjalan 100% offline** — izin `INTERNET` hanya dipakai saat pengguna menekan tombol **`Search`** untuk objek bukan manusia.
 - **Tanpa penyimpanan lokal** — `android:allowBackup="false"`, tanpa database, tanpa SharedPreferences, dan tanpa menyimpan foto ke galeri.
 - Semua frame kamera dianalisis murni di memori (RAM) lalu langsung ditutup/di-recycle.
-- Hasil analisis hanya bersifat sementara di layar dan langsung hilang saat menekan tombol **Hapus Hasil**, menutup layar, atau keluar dari aplikasi.
+- Hasil analisis hanya bersifat sementara di layar dan langsung dibersihkan saat menekan **`Start`** kembali atau keluar dari aplikasi.
 
 ## Status Model On-Device
 | Fitur | Teknologi | Status Bawaan |

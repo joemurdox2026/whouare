@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Hanya memerlukan izin kamera; TANPA izin INTERNET atau penyimpanan -->
+    <!-- Pemindaian kamera & QRIS tetap 100% offline.
+         Izin INTERNET hanya digunakan saat pengguna menekan tombol Search untuk objek bukan manusia. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />

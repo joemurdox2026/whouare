@@ -8,6 +8,9 @@ import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
@@ -17,18 +20,25 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Menganalisis frame kamera secara real-time di memori (RAM):
- * 1. Deteksi wajah (offline ML Kit) -> Umur, Jenis Kelamin, Mood.
- * 2. Jika bukan wajah -> Deteksi benda & teks OCR (offline ML Kit) ->
- *    kategori benda, merek/model kendaraan (jika terbaca), atau detail buku.
+ * 1. Deteksi QR / QRIS (offline ML Kit Barcode Scanning) -> detail & klasifikasi keamanan.
+ * 2. Deteksi wajah (offline ML Kit) -> Umur, Jenis Kelamin, Mood.
+ * 3. Jika bukan QR/wajah -> Deteksi benda & teks OCR (offline ML Kit) ->
+ *    kategori benda, merek/model kendaraan, remote, atau detail buku.
  *
  * Tidak ada gambar atau hasil analisis yang disimpan ke disk.
  */
 class FaceAnalyzer(
     context: Context,
     private val isFrontCameraProvider: () -> Boolean,
-    private val isPausedProvider: () -> Boolean,
+    private val isScanningProvider: () -> Boolean,
     private val onResult: (FaceAnalysisResult) -> Unit
 ) : ImageAnalysis.Analyzer, Closeable {
+
+    private val barcodeScanner = BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+    )
 
     private val detector = FaceDetection.getClient(
         FaceDetectorOptions.Builder()
@@ -45,7 +55,7 @@ class FaceAnalyzer(
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
-        if (isPausedProvider() || isProcessing.get()) {
+        if (!isScanningProvider() || isProcessing.get()) {
             imageProxy.close()
             return
         }
@@ -71,6 +81,59 @@ class FaceAnalyzer(
             imageProxy.height.toFloat()
         }
 
+        fun releaseResources(rotatedBitmap: Bitmap?) {
+            rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
+            imageProxy.close()
+            isProcessing.set(false)
+        }
+
+        // Langkah 1: Prioritaskan deteksi QR / QRIS terlebih dahulu
+        barcodeScanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                val qrPayload = barcodes.firstNotNullOfOrNull { it.rawValue?.takeIf(String::isNotBlank) }
+                if (qrPayload != null) {
+                    val qrisInfo = QrisParser.parse(qrPayload)
+                    onResult(
+                        FaceAnalysisResult(
+                            mode = ScanMode.QRIS,
+                            faceDetected = false,
+                            qrisInfo = qrisInfo,
+                            isLocked = true,
+                            stabilityProgress = 1f
+                        )
+                    )
+                    releaseResources(null)
+                } else {
+                    analyzeFaceOrObject(
+                        imageProxy = imageProxy,
+                        inputImage = inputImage,
+                        rotationDegrees = rotationDegrees,
+                        frameWidth = frameWidth,
+                        frameHeight = frameHeight,
+                        onDone = ::releaseResources
+                    )
+                }
+            }
+            .addOnFailureListener {
+                analyzeFaceOrObject(
+                    imageProxy = imageProxy,
+                    inputImage = inputImage,
+                    rotationDegrees = rotationDegrees,
+                    frameWidth = frameWidth,
+                    frameHeight = frameHeight,
+                    onDone = ::releaseResources
+                )
+            }
+    }
+
+    private fun analyzeFaceOrObject(
+        imageProxy: ImageProxy,
+        inputImage: InputImage,
+        rotationDegrees: Int,
+        frameWidth: Float,
+        frameHeight: Float,
+        onDone: (Bitmap?) -> Unit
+    ) {
         val needsBitmap = ageGenderEstimator.isAgeModelLoaded || ageGenderEstimator.isGenderModelLoaded
         val rotatedBitmap: Bitmap? = if (needsBitmap) {
             runCatching { imageProxyToRotatedBitmap(imageProxy, rotationDegrees) }.getOrNull()
@@ -103,9 +166,7 @@ class FaceAnalyzer(
                                     objectResult = objectResult
                                 )
                             )
-                            rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
-                            imageProxy.close()
-                            isProcessing.set(false)
+                            onDone(rotatedBitmap)
                         }
                     }
                 }
@@ -125,9 +186,7 @@ class FaceAnalyzer(
             }
             .addOnCompleteListener {
                 if (!cleanupHandledByObjectScan) {
-                    rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
-                    imageProxy.close()
-                    isProcessing.set(false)
+                    onDone(rotatedBitmap)
                 }
             }
     }
@@ -188,6 +247,7 @@ class FaceAnalyzer(
     }
 
     override fun close() {
+        barcodeScanner.close()
         detector.close()
         objectAnalyzer.close()
         ageGenderEstimator.close()

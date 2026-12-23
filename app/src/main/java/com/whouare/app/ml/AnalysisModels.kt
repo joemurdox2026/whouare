@@ -6,8 +6,44 @@ package com.whouare.app.ml
 enum class ScanMode {
     SEARCHING,
     FACE,
-    OBJECT
+    OBJECT,
+    QRIS
 }
+
+/**
+ * Klasifikasi keamanan struktural hasil pemeriksaan QRIS / QR secara offline.
+ */
+enum class QrisSafetyLevel(val label: String) {
+    SAFE("Aman (Struktur Valid)"),
+    CAUTION("Perlu Waspada"),
+    DANGEROUS("Berbahaya"),
+    INFO("QR Non-QRIS")
+}
+
+/**
+ * Detail lengkap hasil parsing QRIS (standar EMVCo TLV) atau QR umum.
+ */
+data class QrisInfo(
+    val rawPayload: String,
+    val isQris: Boolean,
+    val safetyLevel: QrisSafetyLevel,
+    val safetyReasons: List<String> = emptyList(),
+    val merchantName: String? = null,
+    val merchantCity: String? = null,
+    val nmid: String? = null,
+    val merchantId: String? = null,
+    val qrType: String? = null, // "Statis" / "Dinamis"
+    val currency: String? = null,
+    val amount: String? = null,
+    val countryCode: String? = null,
+    val mcc: String? = null,
+    val postalCode: String? = null,
+    val crcValid: Boolean? = null,
+    val crcValue: String? = null,
+    val billNumber: String? = null,
+    val terminalId: String? = null,
+    val providerHint: String? = null
+)
 
 /**
  * Representasi kotak wajah dalam koordinat ternormalisasi [0..1]
@@ -97,6 +133,7 @@ data class FaceAnalysisResult(
     val gender: GenderResult = GenderResult(GenderLabel.UNKNOWN, modelAvailable = false),
     val mood: MoodResult = MoodResult(MoodType.UNKNOWN),
     val objectResult: ObjectAnalysisResult? = null,
+    val qrisInfo: QrisInfo? = null,
     val isLocked: Boolean = false,
     val stabilityProgress: Float = 0f
 )

@@ -13,6 +13,7 @@ val AccentEmerald = Color(0xFF34D399)
 val TextPrimary = Color(0xFFF3F4F6)
 val TextSecondary = Color(0xFF9CA3AF)
 val WarningAmber = Color(0xFFFBBF24)
+val DangerRed = Color(0xFFEF4444)
 
 private val DarkColorScheme = darkColorScheme(
     primary = AccentCyan,
