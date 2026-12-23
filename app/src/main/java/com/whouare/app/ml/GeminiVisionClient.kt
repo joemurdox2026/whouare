@@ -126,6 +126,99 @@ Jika gambar kurang jelas atau buram, tetap jelaskan perkiraan terbaik dengan juj
         }
     }
 
+    /**
+     * Fitur "Tanya tentang gambar ini" ala Google Lens Multisearch.
+     * Menjawab pertanyaan lanjutan pengguna berdasarkan gambar produk yang sama di RAM.
+     */
+    fun askFollowUpAboutImage(
+        jpegBytes: ByteArray,
+        question: String,
+        apiKey: String,
+        model: String = DEFAULT_MODEL
+    ): Result<String> {
+        val cleanKey = apiKey.trim()
+        val cleanQuestion = question.trim()
+        if (cleanKey.isEmpty()) {
+            return Result.failure(IllegalStateException("Gemini API Key belum diatur di ⚙️."))
+        }
+        if (cleanQuestion.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Pertanyaan tidak boleh kosong."))
+        }
+
+        val cleanModel = model.trim().ifEmpty { DEFAULT_MODEL }
+        val base64Image = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val prompt = """
+            Jawab pertanyaan berikut tentang objek/produk (BUKAN wajah manusia) pada gambar ini
+            secara ringkas, jelas, dan akurat dalam Bahasa Indonesia (maksimal 4 kalimat):
+            Pertanyaan: $cleanQuestion
+        """.trimIndent()
+
+        return try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent")
+            val requestBody = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray()
+                                .put(JSONObject().put("text", prompt))
+                                .put(
+                                    JSONObject().put(
+                                        "inline_data",
+                                        JSONObject()
+                                            .put("mime_type", "image/jpeg")
+                                            .put("data", base64Image)
+                                    )
+                                )
+                        )
+                    )
+                )
+                put(
+                    "generationConfig",
+                    JSONObject().put("temperature", 0.3)
+                )
+            }
+
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15000
+                readTimeout = 20000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", cleanKey)
+            }
+
+            try {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(requestBody.toString())
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val rawResponse = stream?.let {
+                    BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
+                }.orEmpty()
+
+                if (code !in 200..299) {
+                    val apiMsg = runCatching {
+                        JSONObject(rawResponse).optJSONObject("error")?.optString("message")
+                    }.getOrNull().orEmpty()
+                    return Result.failure(
+                        IllegalStateException("HTTP $code${if (apiMsg.isNotBlank()) ": $apiMsg" else ""}")
+                    )
+                }
+
+                val answer = extractCandidateText(rawResponse)
+                    ?: return Result.failure(IllegalStateException("Jawaban AI kosong."))
+                Result.success(answer.trim())
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private fun extractCandidateText(rawResponse: String): String? {
         val root = JSONObject(rawResponse)
         val candidates = root.optJSONArray("candidates") ?: return null

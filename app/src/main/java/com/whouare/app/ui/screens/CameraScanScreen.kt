@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +16,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,23 +26,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -51,7 +52,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,13 +67,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,24 +81,28 @@ import androidx.core.content.ContextCompat
 import com.whouare.app.R
 import com.whouare.app.ml.BarcodeProductClient
 import com.whouare.app.ml.BarcodeProductInfo
+import com.whouare.app.ml.CaptureMode
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.FaceAnalyzer
 import com.whouare.app.ml.GeminiVisionClient
 import com.whouare.app.ml.ObjectAnalysisResult
 import com.whouare.app.ml.ObjectSearchClient
 import com.whouare.app.ml.ObjectSearchResponse
+import com.whouare.app.ml.ProductCapturePayload
 import com.whouare.app.ml.QrisInfo
+import com.whouare.app.ml.QrisParser
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
 import com.whouare.app.ml.SecureKeyStore
 import com.whouare.app.ui.components.FaceOverlay
+import com.whouare.app.ui.components.LensChatMessage
+import com.whouare.app.ui.components.LensResultSheet
 import com.whouare.app.ui.components.ResultCard
 import com.whouare.app.ui.theme.AccentCyan
 import com.whouare.app.ui.theme.AccentEmerald
 import com.whouare.app.ui.theme.BgDark
 import com.whouare.app.ui.theme.DangerRed
 import com.whouare.app.ui.theme.SurfaceDark
-import com.whouare.app.ui.theme.SurfaceElevated
 import com.whouare.app.ui.theme.TextPrimary
 import com.whouare.app.ui.theme.TextSecondary
 import com.whouare.app.ui.theme.WarningAmber
@@ -148,7 +152,8 @@ private fun ActiveCameraContent() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Default kamera aktif: kamera belakang
+    // Default: mode Produk (Google Lens) + kamera belakang
+    var captureMode by remember { mutableStateOf(CaptureMode.PRODUCT) }
     var useFrontCamera by remember { mutableStateOf(false) }
     var isTorchOn by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
@@ -157,16 +162,24 @@ private fun ActiveCameraContent() {
     var geminiModel by remember { mutableStateOf(SecureKeyStore.loadModel(context)) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
+    // State untuk mode QRIS & Wajah
     var isScanning by remember { mutableStateOf(false) }
-    var isAiAnalyzing by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
-    var lastObjectJpeg by remember { mutableStateOf<ByteArray?>(null) }
 
-    var showSearchDialog by remember { mutableStateOf(false) }
-    var isSearching by remember { mutableStateOf(false) }
-    var searchResponse by remember { mutableStateOf<ObjectSearchResponse?>(null) }
+    // State untuk mode Produk (Google Lens bottom sheet)
+    var showLensSheet by remember { mutableStateOf(false) }
+    var isLensAnalyzing by remember { mutableStateOf(false) }
+    var lensPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var lensJpegBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var lensObjectResult by remember { mutableStateOf<ObjectAnalysisResult?>(null) }
+    var lensBarcodeInfo by remember { mutableStateOf<BarcodeProductInfo?>(null) }
+    var lensWikiResponse by remember { mutableStateOf<ObjectSearchResponse?>(null) }
+    var isLoadingWiki by remember { mutableStateOf(false) }
+    var lensChatMessages by remember { mutableStateOf<List<LensChatMessage>>(emptyList()) }
+    var isAskingAi by remember { mutableStateOf(false) }
 
     val stabilizer = remember { ResultStabilizer() }
+    val currentCaptureMode by rememberUpdatedState(captureMode)
     val currentFrontCamera by rememberUpdatedState(useFrontCamera)
     val currentScanning by rememberUpdatedState(isScanning)
     val currentApiKey by rememberUpdatedState(geminiApiKey)
@@ -181,30 +194,103 @@ private fun ActiveCameraContent() {
         }
     }
 
-    fun runVisionAiForLockedObject(jpegBytes: ByteArray) {
-        val key = currentApiKey.trim()
-        if (key.isEmpty()) return
-        isAiAnalyzing = true
+    fun clearLensSnapshot() {
+        lensPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+        lensPreviewBitmap = null
+        lensJpegBytes = null
+        lensObjectResult = null
+        lensBarcodeInfo = null
+        lensWikiResponse = null
+        isLoadingWiki = false
+        lensChatMessages = emptyList()
+        isAskingAi = false
+        isLensAnalyzing = false
+        showLensSheet = false
+    }
+
+    fun loadWikiSummary(query: String) {
+        if (query.isBlank()) return
+        isLoadingWiki = true
         coroutineScope.launch {
-            val aiResult = withContext(Dispatchers.IO) {
-                GeminiVisionClient.analyzeObjectImage(
-                    jpegBytes = jpegBytes,
-                    apiKey = key,
-                    model = currentModel
-                )
+            val res = withContext(Dispatchers.IO) {
+                ObjectSearchClient.searchObject(query)
             }
-            isAiAnalyzing = false
-            when (aiResult) {
-                is GeminiVisionClient.VisionResult.Success -> {
-                    analysisResult = analysisResult.copy(
-                        mode = ScanMode.OBJECT,
-                        objectResult = aiResult.objectResult,
-                        isLocked = true,
-                        stabilityProgress = 1f
+            lensWikiResponse = res
+            isLoadingWiki = false
+        }
+    }
+
+    fun processProductCapture(payload: ProductCapturePayload) {
+        // Jika QRIS terdeteksi saat di mode Produk, langsung alihkan ke tampilan QRIS offline
+        if (payload.detectedQrPayload != null) {
+            payload.previewBitmap?.let { if (!it.isRecycled) it.recycle() }
+            val qrisInfo = QrisParser.parse(payload.detectedQrPayload)
+            captureMode = CaptureMode.QRIS
+            analysisResult = FaceAnalysisResult(
+                mode = ScanMode.QRIS,
+                qrisInfo = qrisInfo,
+                isLocked = true,
+                stabilityProgress = 1f
+            )
+            isScanning = false
+            isLensAnalyzing = false
+            return
+        }
+
+        lensPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+        lensPreviewBitmap = payload.previewBitmap
+        lensJpegBytes = payload.jpegBytes
+        lensObjectResult = null
+        lensBarcodeInfo = null
+        lensWikiResponse = null
+        lensChatMessages = emptyList()
+        showLensSheet = true
+        isLensAnalyzing = true
+
+        coroutineScope.launch {
+            // 1. Jika ada barcode produk (EAN/UPC/ISBN), lookup Open Food Facts / Open Library (gratis!)
+            if (payload.detectedBarcode != null) {
+                val info = withContext(Dispatchers.IO) {
+                    BarcodeProductClient.lookup(
+                        payload.detectedBarcode,
+                        payload.detectedBarcodeFormat ?: "Barcode"
                     )
                 }
-                is GeminiVisionClient.VisionResult.Error -> {
-                    Toast.makeText(context, aiResult.message, Toast.LENGTH_LONG).show()
+                lensBarcodeInfo = info
+                if (!info.productName.isNullOrBlank()) {
+                    isLensAnalyzing = false
+                    return@launch
+                }
+            }
+
+            // 2. Google Lens Vision AI jika Gemini API Key sudah diatur
+            val key = currentApiKey.trim()
+            val jpeg = payload.jpegBytes
+            if (key.isNotEmpty() && jpeg != null) {
+                when (
+                    val aiResult = withContext(Dispatchers.IO) {
+                        GeminiVisionClient.analyzeObjectImage(jpeg, key, currentModel)
+                    }
+                ) {
+                    is GeminiVisionClient.VisionResult.Success -> {
+                        lensObjectResult = aiResult.objectResult
+                        isLensAnalyzing = false
+                        return@launch
+                    }
+                    is GeminiVisionClient.VisionResult.Error -> {
+                        Toast.makeText(context, aiResult.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+
+            // 3. Fallback offline ML Kit + OCR + auto-lookup Wikipedia in-app
+            val fallback = payload.offlineFallback
+            lensObjectResult = fallback
+            isLensAnalyzing = false
+            fallback?.let {
+                val query = buildObjectSearchQuery(it)
+                if (query.isNotBlank() && query != "Tidak Dikenali") {
+                    loadWikiSummary(query)
                 }
             }
         }
@@ -213,38 +299,21 @@ private fun ActiveCameraContent() {
     val faceAnalyzer = remember {
         FaceAnalyzer(
             context = context,
+            captureModeProvider = { currentCaptureMode },
             isFrontCameraProvider = { currentFrontCamera },
             isScanningProvider = { currentScanning },
-            onObjectFocusJpeg = { jpeg ->
-                lastObjectJpeg = jpeg
+            onProductCaptured = { payload ->
+                mainExecutor.execute {
+                    processProductCapture(payload)
+                }
             },
             onResult = { rawResult ->
                 mainExecutor.execute {
                     if (!currentScanning) return@execute
                     val updated = stabilizer.update(rawResult)
                     analysisResult = updated
-
                     if (updated.isLocked) {
                         isScanning = false
-                        // 1. Jika barcode produk (EAN/UPC/ISBN) -> otomatis lookup database gratis
-                        if (updated.mode == ScanMode.BARCODE && updated.barcodeInfo != null) {
-                            val code = updated.barcodeInfo.barcode
-                            val fmt = updated.barcodeInfo.formatLabel
-                            coroutineScope.launch {
-                                val lookedUp = withContext(Dispatchers.IO) {
-                                    BarcodeProductClient.lookup(code, fmt)
-                                }
-                                analysisResult = analysisResult.copy(
-                                    mode = ScanMode.BARCODE,
-                                    barcodeInfo = lookedUp,
-                                    isLocked = true
-                                )
-                            }
-                        }
-                        // 2. Jika objek non-manusia & Gemini API Key tersedia -> analisis visual gaya Google Lens
-                        else if (updated.mode == ScanMode.OBJECT && currentApiKey.isNotBlank()) {
-                            lastObjectJpeg?.let(::runVisionAiForLockedObject)
-                        }
                     }
                 }
             }
@@ -254,8 +323,8 @@ private fun ActiveCameraContent() {
     DisposableEffect(Unit) {
         onDispose {
             activeCamera?.cameraControl?.enableTorch(false)
+            clearLensSnapshot()
             stabilizer.reset()
-            lastObjectJpeg = null
             analysisResult = FaceAnalysisResult()
             faceAnalyzer.close()
             analysisExecutor.shutdown()
@@ -309,17 +378,6 @@ private fun ActiveCameraContent() {
         }
     }
 
-    val canSearchObject = analysisResult.mode == ScanMode.OBJECT &&
-        analysisResult.isLocked &&
-        analysisResult.objectResult != null &&
-        analysisResult.objectResult?.primaryName != "Tidak Dikenali"
-
-    val canCopyResult = analysisResult.isLocked && (
-        analysisResult.mode == ScanMode.QRIS ||
-            analysisResult.mode == ScanMode.BARCODE ||
-            analysisResult.mode == ScanMode.OBJECT
-        )
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -331,13 +389,17 @@ private fun ActiveCameraContent() {
         )
 
         FaceOverlay(
-            boundingBox = if (analysisResult.faceDetected) analysisResult.boundingBox else null,
-            isScanning = isScanning || isAiAnalyzing,
-            isLocked = analysisResult.isLocked && !isAiAnalyzing,
-            color = if (analysisResult.isLocked && !isAiAnalyzing) AccentEmerald else AccentCyan
+            boundingBox = if (captureMode == CaptureMode.FACE && analysisResult.faceDetected) {
+                analysisResult.boundingBox
+            } else null,
+            captureMode = captureMode,
+            isScanning = isScanning || isLensAnalyzing,
+            isLocked = (captureMode != CaptureMode.PRODUCT && analysisResult.isLocked) ||
+                (showLensSheet && !isLensAnalyzing),
+            color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
-        // Header bar (Judul + Settings AI + Flash + Ganti Kamera)
+        // Top Bar (Brand + AI Status + Settings + Flash + Camera Switch)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -358,17 +420,18 @@ private fun ActiveCameraContent() {
                     Icon(
                         imageVector = Icons.Rounded.Shield,
                         contentDescription = null,
-                        tint = AccentEmerald,
+                        tint = if (captureMode == CaptureMode.FACE || geminiApiKey.isNotBlank()) AccentEmerald else WarningAmber,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (geminiApiKey.isNotBlank()) {
-                            "AI Lens Aktif • Wajah Tetap Offline"
-                        } else {
-                            "Mode Dasar • Atur AI di ⚙️"
+                        text = when {
+                            captureMode == CaptureMode.FACE -> "100% Offline • Tidak Disimpan"
+                            captureMode == CaptureMode.QRIS -> "Cek QRIS Offline"
+                            geminiApiKey.isNotBlank() -> "AI Lens Aktif • Key Terenkripsi"
+                            else -> "Atur AI Key di ⚙️ (Mode Lens)"
                         },
-                        color = if (geminiApiKey.isNotBlank()) AccentEmerald else WarningAmber,
+                        color = if (captureMode == CaptureMode.FACE || geminiApiKey.isNotBlank()) AccentEmerald else WarningAmber,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -426,150 +489,226 @@ private fun ActiveCameraContent() {
             }
         }
 
-        // Bottom result card + tombol Start/Stop, Search, dan Copy
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (isAiAnalyzing) {
+        // Bottom Area: Google Lens Sheet (mode Produk) ATAU Kontrol Kamera & Kartu QRIS/Wajah
+        if (showLensSheet) {
+            LensResultSheet(
+                snapshotBitmap = lensPreviewBitmap,
+                isAnalyzing = isLensAnalyzing,
+                objectResult = lensObjectResult,
+                barcodeInfo = lensBarcodeInfo,
+                wikiResponse = lensWikiResponse,
+                isLoadingWiki = isLoadingWiki,
+                hasApiKey = geminiApiKey.isNotBlank(),
+                chatMessages = lensChatMessages,
+                isAskingAi = isAskingAi,
+                onCopy = {
+                    val text = buildString {
+                        lensBarcodeInfo?.let { appendLine(formatBarcodeCopyText(it)) }
+                        lensObjectResult?.let { appendLine(formatObjectCopyText(it)) }
+                    }.trim()
+                    if (text.isNotBlank()) copyToClipboard(context, "Hasil whouare", text)
+                },
+                onSearchMore = {
+                    val query = when {
+                        !lensBarcodeInfo?.productName.isNullOrBlank() ->
+                            listOfNotNull(lensBarcodeInfo?.brand, lensBarcodeInfo?.productName).joinToString(" ")
+                        lensObjectResult != null -> buildObjectSearchQuery(lensObjectResult!!)
+                        else -> ""
+                    }
+                    loadWikiSummary(query)
+                },
+                onTopicClick = { topic ->
+                    isLoadingWiki = true
+                    val remaining = lensWikiResponse?.relatedTopics?.filterNot { it.title == topic.title }.orEmpty()
+                    coroutineScope.launch {
+                        val detail = withContext(Dispatchers.IO) {
+                            ObjectSearchClient.fetchTopicDetail(topic)
+                        }
+                        lensWikiResponse = detail.copy(relatedTopics = remaining)
+                        isLoadingWiki = false
+                    }
+                },
+                onAskQuestion = { question ->
+                    val jpeg = lensJpegBytes
+                    val key = currentApiKey.trim()
+                    if (jpeg == null || key.isEmpty()) return@LensResultSheet
+                    isAskingAi = true
+                    coroutineScope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            GeminiVisionClient.askFollowUpAboutImage(jpeg, question, key, currentModel)
+                        }
+                        val msg = res.fold(
+                            onSuccess = { LensChatMessage(question, it, isError = false) },
+                            onFailure = { LensChatMessage(question, "Gagal: ${it.message}", isError = true) }
+                        )
+                        lensChatMessages = lensChatMessages + msg
+                        isAskingAi = false
+                    }
+                },
+                onOpenSettings = { showSettingsDialog = true },
+                onDismiss = { clearLensSnapshot() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Tampilkan ResultCard hanya untuk mode QRIS / Wajah
+                if (captureMode != CaptureMode.PRODUCT) {
+                    ResultCard(
+                        result = analysisResult,
+                        isScanning = isScanning
+                    )
+                }
+
+                // Selector Mode ala Google Lens: Produk | QRIS | Wajah
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceDark.copy(alpha = 0.92f))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(SurfaceDark.copy(alpha = 0.85f))
+                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = AccentCyan,
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Text(
-                        text = "Menganalisis gambar dengan Vision AI (gaya Google Lens)...",
-                        color = TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            ResultCard(
-                result = analysisResult,
-                isScanning = isScanning
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = {
-                        if (isScanning) {
-                            isScanning = false
-                        } else {
-                            stabilizer.reset()
-                            lastObjectJpeg = null
-                            analysisResult = FaceAnalysisResult()
-                            searchResponse = null
-                            showSearchDialog = false
-                            isAiAnalyzing = false
-                            isScanning = true
+                    CaptureMode.entries.forEach { mode ->
+                        val selected = mode == captureMode
+                        val icon = when (mode) {
+                            CaptureMode.PRODUCT -> Icons.Rounded.Search
+                            CaptureMode.QRIS -> Icons.Rounded.QrCodeScanner
+                            CaptureMode.FACE -> Icons.Rounded.Face
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isScanning) DangerRed else AccentCyan,
-                        contentColor = if (isScanning) TextPrimary else BgDark
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isScanning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isScanning) "Stop" else "Start",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                if (canSearchObject) {
-                    Button(
-                        onClick = {
-                            val obj = analysisResult.objectResult!!
-                            val query = buildObjectSearchQuery(obj)
-                            showSearchDialog = true
-                            isSearching = true
-                            searchResponse = null
-                            coroutineScope.launch {
-                                val response = withContext(Dispatchers.IO) {
-                                    ObjectSearchClient.searchObject(query)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) AccentCyan else Color.Transparent)
+                                .clickable {
+                                    captureMode = mode
+                                    isScanning = false
+                                    stabilizer.reset()
+                                    analysisResult = FaceAnalysisResult()
+                                    clearLensSnapshot()
                                 }
-                                searchResponse = response
-                                isSearching = false
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentEmerald,
-                            contentColor = BgDark
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Search",
-                            fontWeight = FontWeight.Bold
-                        )
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = mode.label,
+                                tint = if (selected) BgDark else TextPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = mode.label,
+                                color = if (selected) BgDark else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
 
-                if (canCopyResult) {
-                    IconButton(
-                        onClick = {
-                            val textToCopy = when (analysisResult.mode) {
-                                ScanMode.QRIS -> analysisResult.qrisInfo?.let(::formatQrisCopyText).orEmpty()
-                                ScanMode.BARCODE -> analysisResult.barcodeInfo?.let(::formatBarcodeCopyText).orEmpty()
-                                ScanMode.OBJECT -> analysisResult.objectResult?.let(::formatObjectCopyText).orEmpty()
-                                else -> ""
-                            }
-                            if (textToCopy.isNotBlank()) {
-                                copyToClipboard(context, "Hasil whouare", textToCopy)
-                            }
-                        },
+                // Tombol utama: Shutter Google Lens (Produk) atau Start/Stop (QRIS / Wajah)
+                if (captureMode == CaptureMode.PRODUCT) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(SurfaceDark.copy(alpha = 0.9f))
+                            .size(74.dp)
+                            .clip(CircleShape)
+                            .border(4.dp, Color.White, CircleShape)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(if (isLensAnalyzing) AccentEmerald else AccentCyan)
+                            .clickable(enabled = !isLensAnalyzing) {
+                                isLensAnalyzing = true
+                                faceAnalyzer.requestProductCapture()
+                            }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Salin Hasil",
-                            tint = AccentCyan
-                        )
+                        if (isLensAnalyzing) {
+                            CircularProgressIndicator(
+                                color = BgDark,
+                                modifier = Modifier.size(26.dp),
+                                strokeWidth = 3.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Jepret & Cari Produk",
+                                tint = BgDark,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                if (isScanning) {
+                                    isScanning = false
+                                } else {
+                                    stabilizer.reset()
+                                    analysisResult = FaceAnalysisResult()
+                                    isScanning = true
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isScanning) DangerRed else AccentCyan,
+                                contentColor = if (isScanning) TextPrimary else BgDark
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isScanning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = null
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isScanning) "Stop" else "Start",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (analysisResult.isLocked && analysisResult.mode == ScanMode.QRIS) {
+                            IconButton(
+                                onClick = {
+                                    analysisResult.qrisInfo?.let {
+                                        copyToClipboard(context, "Hasil QRIS", formatQrisCopyText(it))
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(SurfaceDark.copy(alpha = 0.9f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Salin Hasil QRIS",
+                                    tint = AccentCyan
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // Dialog pengaturan Gemini Vision AI (disimpan lokal di HP pengguna)
+    // Dialog pengaturan Gemini Vision AI (terenkripsi Android Keystore AES-256-GCM)
     if (showSettingsDialog) {
         var keyDraft by remember(showSettingsDialog) { mutableStateOf(geminiApiKey) }
         var modelDraft by remember(showSettingsDialog) { mutableStateOf(geminiModel) }
@@ -580,12 +719,12 @@ private fun ActiveCameraContent() {
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
             title = {
-                Text("Pengaturan Vision AI", fontWeight = FontWeight.Bold)
+                Text("Pengaturan Vision AI (Google Lens)", fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Masukkan Gemini API Key dari Google AI Studio agar pemindaian produk & benda non-manusia langsung mengenali gambar secara akurat seperti Google Lens.",
+                        text = "Masukkan Gemini API Key dari Google AI Studio agar mode Produk bisa mengenali benda secara akurat dan menjawab pertanyaan lanjutan seperti Google Lens.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = TextSecondary
@@ -637,164 +776,6 @@ private fun ActiveCameraContent() {
             dismissButton = {
                 TextButton(onClick = { showSettingsDialog = false }) {
                     Text("Batal", color = TextSecondary)
-                }
-            }
-        )
-    }
-
-    // Dialog detail Search tetap di dalam aplikasi (tanpa membuka browser)
-    if (showSearchDialog) {
-        val currentQuery = analysisResult.objectResult?.let(::buildObjectSearchQuery).orEmpty()
-        AlertDialog(
-            onDismissRequest = { showSearchDialog = false },
-            containerColor = SurfaceDark,
-            titleContentColor = TextPrimary,
-            textContentColor = TextSecondary,
-            title = {
-                Column {
-                    Text(
-                        text = searchResponse?.title ?: currentQuery.ifBlank { "Info Detail Produk" },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                    searchResponse?.description?.let { desc ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = desc,
-                            color = AccentCyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            },
-            text = {
-                when {
-                    isSearching -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = AccentCyan,
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.5.dp
-                            )
-                            Text("Mengambil informasi detail untuk \"$currentQuery\"...")
-                        }
-                    }
-                    searchResponse != null -> {
-                        val response = searchResponse!!
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 360.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = response.summary ?: response.errorMessage.orEmpty(),
-                                color = TextPrimary,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp
-                            )
-
-                            response.sourceName?.let { src ->
-                                Text(
-                                    text = "Sumber: $src • Ditampilkan langsung di dalam app",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
-                                )
-                            }
-
-                            if (geminiApiKey.isBlank()) {
-                                Text(
-                                    text = "Tip: Buka ikon ⚙️ dan masukkan Gemini API Key agar hasil scan produk mengenali gambar langsung seperti Google Lens.",
-                                    color = WarningAmber,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-
-                            if (response.relatedTopics.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Topik Terkait:",
-                                    color = AccentCyan,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                response.relatedTopics.forEach { topic ->
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(SurfaceElevated)
-                                            .clickable {
-                                                isSearching = true
-                                                coroutineScope.launch {
-                                                    val detail = withContext(Dispatchers.IO) {
-                                                        ObjectSearchClient.fetchTopicDetail(topic)
-                                                    }
-                                                    searchResponse = detail.copy(
-                                                        relatedTopics = response.relatedTopics.filterNot {
-                                                            it.title == topic.title
-                                                        }
-                                                    )
-                                                    isSearching = false
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = topic.title,
-                                            color = TextPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        if (topic.snippet.isNotBlank()) {
-                                            Text(
-                                                text = topic.snippet,
-                                                color = TextSecondary,
-                                                fontSize = 11.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSearchDialog = false }) {
-                    Text("Tutup", color = AccentCyan, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                val summary = searchResponse?.summary
-                if (!summary.isNullOrBlank() && !isSearching) {
-                    OutlinedButton(
-                        onClick = {
-                            copyToClipboard(
-                                context,
-                                searchResponse?.title ?: "Info Objek",
-                                "${searchResponse?.title.orEmpty()}\n\n$summary"
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = null,
-                            tint = AccentEmerald,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Salin", color = AccentEmerald)
-                    }
                 }
             }
         )

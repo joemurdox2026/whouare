@@ -1,12 +1,20 @@
 package com.whouare.app.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -14,7 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -23,95 +31,132 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.background
+import com.whouare.app.ml.CaptureMode
 import com.whouare.app.ml.NormalizedRect
 import com.whouare.app.ui.theme.AccentCyan
+import com.whouare.app.ui.theme.AccentEmerald
 import com.whouare.app.ui.theme.SurfaceDark
 import com.whouare.app.ui.theme.TextPrimary
 
 /**
- * Menggambar bingkai siku fokus di tengah kamera (panduan arah bidik wajah / benda / QRIS)
- * serta kotak wajah dinamis jika wajah terdeteksi.
+ * Viewfinder ala Google Lens dengan garis siku fokus, area luar sedikit redup,
+ * animasi garis scan saat menganalisis, dan kotak wajah dinamis untuk mode Wajah.
  */
 @Composable
 fun FaceOverlay(
     boundingBox: NormalizedRect?,
+    captureMode: CaptureMode = CaptureMode.PRODUCT,
     isScanning: Boolean = false,
     isLocked: Boolean = false,
     modifier: Modifier = Modifier,
     color: Color = AccentCyan
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "lens_scan")
+    val scanLineFraction by infiniteTransition.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scan_line"
+    )
+
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (boundingBox != null) {
-                // Bingkai dinamis mengikuti posisi wajah
                 val left = boundingBox.left * size.width
                 val top = boundingBox.top * size.height
                 val right = boundingBox.right * size.width
                 val bottom = boundingBox.bottom * size.height
                 drawCornerBrackets(left, top, right, bottom, color, strokeWidth = 4.dp.toPx())
             } else {
-                // Kotak siku fokus statis di tengah layar sesuai area crop analisis objek/OCR
-                val boxWidth = size.width * 0.72f
-                val boxHeight = (size.height * 0.36f).coerceAtMost(size.width * 0.92f)
+                val boxWidth = when (captureMode) {
+                    CaptureMode.QRIS -> size.width * 0.68f
+                    else -> size.width * 0.76f
+                }
+                val boxHeight = when (captureMode) {
+                    CaptureMode.QRIS -> boxWidth
+                    else -> (size.height * 0.40f).coerceAtMost(size.width * 0.98f)
+                }
                 val left = (size.width - boxWidth) / 2f
                 val top = (size.height - boxHeight) * 0.38f
                 val right = left + boxWidth
                 val bottom = top + boxHeight
 
-                // Area luar sedikit diredupkan agar pengguna fokus mengarahkan objek ke dalam kotak
                 val cutout = Path().apply {
                     addRoundRect(
                         RoundRect(
                             rect = Rect(left, top, right, bottom),
-                            cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                            cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx())
                         )
                     )
                 }
                 clipPath(cutout, clipOp = ClipOp.Difference) {
-                    drawRect(color = Color.Black.copy(alpha = 0.28f))
+                    drawRect(color = Color.Black.copy(alpha = 0.32f))
                 }
 
-                // Garis siku fokus utama
-                val bracketColor = if (isScanning || isLocked) color else color.copy(alpha = 0.85f)
-                drawCornerBrackets(left, top, right, bottom, bracketColor, strokeWidth = 4.dp.toPx())
+                val bracketColor = when {
+                    isLocked -> AccentEmerald
+                    isScanning -> AccentCyan
+                    else -> Color.White.copy(alpha = 0.92f)
+                }
+                drawCornerBrackets(left, top, right, bottom, bracketColor, strokeWidth = 4.5.dp.toPx())
 
-                // Titik tengah reticle kecil
                 val center = Offset(left + boxWidth / 2f, top + boxHeight / 2f)
-                drawCircle(
-                    color = bracketColor.copy(alpha = 0.65f),
-                    radius = 3.5.dp.toPx(),
-                    center = center
-                )
+                if (!isScanning && !isLocked) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.6f),
+                        radius = 3.dp.toPx(),
+                        center = center
+                    )
+                }
 
-                // Garis bantu horizontal tipis saat sedang memindai
                 if (isScanning && !isLocked) {
+                    val lineY = top + boxHeight * scanLineFraction
+                    val brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            AccentCyan.copy(alpha = 0.9f),
+                            AccentEmerald.copy(alpha = 0.95f),
+                            AccentCyan.copy(alpha = 0.9f),
+                            Color.Transparent
+                        ),
+                        startX = left,
+                        endX = right
+                    )
                     drawLine(
-                        color = bracketColor.copy(alpha = 0.35f),
-                        start = Offset(left + 16.dp.toPx(), center.y),
-                        end = Offset(right - 16.dp.toPx(), center.y),
-                        strokeWidth = 1.5.dp.toPx()
+                        brush = brush,
+                        start = Offset(left + 14.dp.toPx(), lineY),
+                        end = Offset(right - 14.dp.toPx(), lineY),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
                 }
             }
         }
 
         if (boundingBox == null) {
+            val hintText = when {
+                isLocked -> "Hasil siap — ketuk Scan Lagi untuk memindai objek baru"
+                isScanning && captureMode == CaptureMode.PRODUCT -> "Menganalisis objek di kotak siku..."
+                isScanning && captureMode == CaptureMode.QRIS -> "Memindai kode QRIS..."
+                isScanning && captureMode == CaptureMode.FACE -> "Mendeteksi wajah (100% offline)..."
+                captureMode == CaptureMode.PRODUCT -> "Arahkan produk ke kotak, lalu ketuk tombol jepret"
+                captureMode == CaptureMode.QRIS -> "Arahkan kode QRIS ke dalam kotak"
+                else -> "Arahkan wajah ke kotak (100% offline)"
+            }
             Text(
-                text = when {
-                    isLocked -> "Hasil terkunci di area fokus"
-                    isScanning -> "Tahan objek di dalam kotak siku"
-                    else -> "Arahkan objek / wajah / QRIS ke kotak ini"
-                },
+                text = hintText,
                 color = TextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 96.dp)
+                    .padding(top = 92.dp)
                     .clip(RoundedCornerShape(50))
                     .background(SurfaceDark.copy(alpha = 0.72f))
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             )
         }
     }
@@ -129,21 +174,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCornerBrackets(
     val boxHeight = bottom - top
     if (boxWidth <= 0f || boxHeight <= 0f) return
 
-    val cornerLength = (minOf(boxWidth, boxHeight) * 0.18f).coerceIn(28f, 90f)
+    val cornerLength = (minOf(boxWidth, boxHeight) * 0.18f).coerceIn(30f, 92f)
 
-    // Kiri atas
     drawLine(color, Offset(left, top), Offset(left + cornerLength, top), strokeWidth, StrokeCap.Round)
     drawLine(color, Offset(left, top), Offset(left, top + cornerLength), strokeWidth, StrokeCap.Round)
 
-    // Kanan atas
     drawLine(color, Offset(right, top), Offset(right - cornerLength, top), strokeWidth, StrokeCap.Round)
     drawLine(color, Offset(right, top), Offset(right, top + cornerLength), strokeWidth, StrokeCap.Round)
 
-    // Kiri bawah
     drawLine(color, Offset(left, bottom), Offset(left + cornerLength, bottom), strokeWidth, StrokeCap.Round)
     drawLine(color, Offset(left, bottom), Offset(left, bottom - cornerLength), strokeWidth, StrokeCap.Round)
 
-    // Kanan bawah
     drawLine(color, Offset(right, bottom), Offset(right - cornerLength, bottom), strokeWidth, StrokeCap.Round)
     drawLine(color, Offset(right, bottom), Offset(right, bottom - cornerLength), strokeWidth, StrokeCap.Round)
 }

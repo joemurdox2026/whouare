@@ -1,6 +1,15 @@
 package com.whouare.app.ml
 
 /**
+ * Mode kamera pilihan pengguna ala Google Lens.
+ */
+enum class CaptureMode(val label: String) {
+    PRODUCT("Produk"),
+    QRIS("QRIS"),
+    FACE("Wajah")
+}
+
+/**
  * Mode analisis aktif berdasarkan hasil deteksi kamera.
  */
 enum class ScanMode {
