@@ -263,6 +263,8 @@ private fun ActiveCameraContent() {
 
         FaceOverlay(
             boundingBox = if (analysisResult.faceDetected) analysisResult.boundingBox else null,
+            isScanning = isScanning,
+            isLocked = analysisResult.isLocked,
             color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
@@ -608,6 +610,8 @@ private fun ActiveCameraContent() {
 
 private fun buildObjectSearchQuery(objectResult: ObjectAnalysisResult): String {
     return when {
+        !objectResult.productInfo?.suggestedSearchQuery.isNullOrBlank() ->
+            objectResult.productInfo!!.suggestedSearchQuery!!
         !objectResult.bookInfo?.title.isNullOrBlank() -> {
             val parts = listOfNotNull(
                 objectResult.bookInfo?.title,
@@ -635,10 +639,20 @@ private fun formatQrisCopyText(qris: QrisInfo): String {
 private fun formatObjectCopyText(obj: ObjectAnalysisResult): String {
     return buildString {
         appendLine("Objek: ${obj.primaryName}")
+        obj.productInfo?.let { p ->
+            p.brand?.let { appendLine("Merek: $it") }
+            p.volume?.let { appendLine("Volume: $it") }
+            p.producer?.let { appendLine("Diproduksi: $it") }
+            p.ingredients?.let { appendLine("Kandungan: $it") }
+            p.bpomCode?.let { appendLine("BPOM: $it") }
+        }
         obj.bookInfo?.title?.let { appendLine("Judul: $it") }
         obj.bookInfo?.author?.let { appendLine("Penulis: $it") }
         obj.bookInfo?.publisher?.let { appendLine("Penerbit: $it") }
         obj.matchedBrandModel?.let { appendLine("Merek/Model: $it") }
+        if (obj.detectedTextLines.isNotEmpty()) {
+            appendLine("Teks OCR: ${obj.detectedTextLines.joinToString(" | ")}")
+        }
     }.trim()
 }
 

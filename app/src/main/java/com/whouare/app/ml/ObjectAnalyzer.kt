@@ -18,7 +18,7 @@ class ObjectAnalyzer : Closeable {
 
     private val imageLabeler = ImageLabeling.getClient(
         ImageLabelerOptions.Builder()
-            .setConfidenceThreshold(0.65f)
+            .setConfidenceThreshold(0.50f)
             .build()
     )
 

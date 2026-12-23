@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Menganalisis frame kamera secara real-time di memori (RAM):
  * 1. Deteksi QR / QRIS (offline ML Kit Barcode Scanning) -> detail & klasifikasi keamanan.
  * 2. Deteksi wajah (offline ML Kit) -> Umur, Jenis Kelamin, Mood.
- * 3. Jika bukan QR/wajah -> Deteksi benda & teks OCR (offline ML Kit) ->
- *    kategori benda, merek/model kendaraan, remote, atau detail buku.
+ * 3. Jika bukan QR/wajah -> crop area tengah (sesuai kotak siku fokus di layar)
+ *    lalu jalankan Deteksi Benda & Teks OCR agar bebas noise latar belakang.
  *
  * Tidak ada gambar atau hasil analisis yang disimpan ke disk.
  */
@@ -81,7 +81,8 @@ class FaceAnalyzer(
             imageProxy.height.toFloat()
         }
 
-        fun releaseResources(rotatedBitmap: Bitmap?) {
+        fun releaseResources(rotatedBitmap: Bitmap?, focusCrop: Bitmap?) {
+            focusCrop?.let { if (it != rotatedBitmap && !it.isRecycled) it.recycle() }
             rotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
             imageProxy.close()
             isProcessing.set(false)
@@ -102,7 +103,7 @@ class FaceAnalyzer(
                             stabilityProgress = 1f
                         )
                     )
-                    releaseResources(null)
+                    releaseResources(null, null)
                 } else {
                     analyzeFaceOrObject(
                         imageProxy = imageProxy,
@@ -132,16 +133,14 @@ class FaceAnalyzer(
         rotationDegrees: Int,
         frameWidth: Float,
         frameHeight: Float,
-        onDone: (Bitmap?) -> Unit
+        onDone: (Bitmap?, Bitmap?) -> Unit
     ) {
-        val needsBitmap = ageGenderEstimator.isAgeModelLoaded || ageGenderEstimator.isGenderModelLoaded
-        val rotatedBitmap: Bitmap? = if (needsBitmap) {
-            runCatching { imageProxyToRotatedBitmap(imageProxy, rotationDegrees) }.getOrNull()
-        } else {
-            null
-        }
+        val rotatedBitmap: Bitmap? = runCatching {
+            imageProxyToRotatedBitmap(imageProxy, rotationDegrees)
+        }.getOrNull()
 
         var cleanupHandledByObjectScan = false
+        var focusCrop: Bitmap? = null
 
         detector.process(inputImage)
             .addOnSuccessListener { faces ->
@@ -153,7 +152,16 @@ class FaceAnalyzer(
                     if (now - lastObjectScanMs >= OBJECT_SCAN_INTERVAL_MS) {
                         lastObjectScanMs = now
                         cleanupHandledByObjectScan = true
-                        objectAnalyzer.analyze(inputImage) { objectResult ->
+
+                        // Crop area tengah sesuai kotak siku fokus agar OCR & label lebih akurat
+                        focusCrop = rotatedBitmap?.let(::cropFocusRegion)
+                        val objectInputImage = if (focusCrop != null) {
+                            InputImage.fromBitmap(focusCrop!!, 0)
+                        } else {
+                            inputImage
+                        }
+
+                        objectAnalyzer.analyze(objectInputImage) { objectResult ->
                             onResult(
                                 FaceAnalysisResult(
                                     mode = ScanMode.OBJECT,
@@ -166,7 +174,7 @@ class FaceAnalyzer(
                                     objectResult = objectResult
                                 )
                             )
-                            onDone(rotatedBitmap)
+                            onDone(rotatedBitmap, focusCrop)
                         }
                     }
                 }
@@ -186,9 +194,24 @@ class FaceAnalyzer(
             }
             .addOnCompleteListener {
                 if (!cleanupHandledByObjectScan) {
-                    onDone(rotatedBitmap)
+                    onDone(rotatedBitmap, focusCrop)
                 }
             }
+    }
+
+    /**
+     * Memotong area fokus tengah (sekitar 74% lebar x 52% tinggi)
+     * agar teks latar belakang dan objek lain di luar kotak siku fokus tidak mengacaukan hasil.
+     */
+    private fun cropFocusRegion(bitmap: Bitmap): Bitmap? {
+        val cropW = (bitmap.width * FOCUS_WIDTH_RATIO).toInt().coerceAtLeast(1)
+        val cropH = (bitmap.height * FOCUS_HEIGHT_RATIO).toInt().coerceAtLeast(1)
+        val left = ((bitmap.width - cropW) / 2).coerceIn(0, bitmap.width - 1)
+        val top = ((bitmap.height - cropH) * 0.42f).toInt().coerceIn(0, bitmap.height - 1)
+        val safeW = cropW.coerceAtMost(bitmap.width - left)
+        val safeH = cropH.coerceAtMost(bitmap.height - top)
+        if (safeW < 32 || safeH < 32) return null
+        return runCatching { Bitmap.createBitmap(bitmap, left, top, safeW, safeH) }.getOrNull()
     }
 
     private fun buildFaceResult(
@@ -255,5 +278,7 @@ class FaceAnalyzer(
 
     companion object {
         private const val OBJECT_SCAN_INTERVAL_MS = 450L
+        private const val FOCUS_WIDTH_RATIO = 0.74f
+        private const val FOCUS_HEIGHT_RATIO = 0.52f
     }
 }

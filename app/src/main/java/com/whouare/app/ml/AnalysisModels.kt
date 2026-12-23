@@ -110,7 +110,20 @@ data class BookInfo(
 )
 
 /**
- * Hasil deteksi benda, kendaraan, atau buku saat tidak ada wajah yang terdeteksi.
+ * Informasi produk yang diekstrak secara offline dari label kemasan / OCR.
+ */
+data class ProductInfo(
+    val productType: String? = null,
+    val brand: String? = null,
+    val volume: String? = null,
+    val producer: String? = null,
+    val ingredients: String? = null,
+    val bpomCode: String? = null,
+    val suggestedSearchQuery: String? = null
+)
+
+/**
+ * Hasil deteksi benda, kendaraan, produk, atau buku saat tidak ada wajah yang terdeteksi.
  */
 data class ObjectAnalysisResult(
     val primaryName: String = "",
@@ -118,6 +131,7 @@ data class ObjectAnalysisResult(
     val labels: List<ObjectLabel> = emptyList(),
     val matchedBrandModel: String? = null,
     val bookInfo: BookInfo? = null,
+    val productInfo: ProductInfo? = null,
     val detectedTextLines: List<String> = emptyList()
 )
 

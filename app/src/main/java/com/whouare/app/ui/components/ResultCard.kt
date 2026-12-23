@@ -438,11 +438,56 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
         modifier = Modifier.fillMaxWidth()
     )
 
+    val productInfo = objectResult.productInfo
+    val hasProductDetails = productInfo != null && (
+        productInfo.brand != null ||
+            productInfo.volume != null ||
+            productInfo.producer != null ||
+            productInfo.ingredients != null ||
+            productInfo.bpomCode != null
+        )
+
+    if (hasProductDetails && productInfo != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Category,
+                    contentDescription = null,
+                    tint = AccentCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Kesimpulan Produk",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            productInfo.brand?.let { MetaRow("Merek", it) }
+            productInfo.volume?.let { MetaRow("Isi / Volume", it) }
+            productInfo.producer?.let { MetaRow("Diproduksi", it) }
+            productInfo.ingredients?.let { MetaRow("Kandungan", it) }
+            productInfo.bpomCode?.let { MetaRow("BPOM", it) }
+        }
+    }
+
     val bookInfo = objectResult.bookInfo
     if (bookInfo != null && (bookInfo.title != null || bookInfo.author != null || bookInfo.publisher != null)) {
         Spacer(modifier = Modifier.height(10.dp))
         BookInfoBlock(bookInfo = bookInfo)
-    } else if (objectResult.detectedTextLines.isNotEmpty()) {
+    }
+
+    // Selalu tampilkan teks OCR yang terbaca di dalam kotak fokus
+    if (objectResult.detectedTextLines.isNotEmpty()) {
         Spacer(modifier = Modifier.height(10.dp))
         Box(
             modifier = Modifier
@@ -469,10 +514,11 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = objectResult.detectedTextLines.take(3).joinToString(" • "),
+                    text = objectResult.detectedTextLines.take(5).joinToString(" • "),
                     color = TextPrimary,
-                    fontSize = 13.sp,
-                    maxLines = 2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
             }

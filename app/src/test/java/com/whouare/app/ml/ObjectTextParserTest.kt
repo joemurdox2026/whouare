@@ -14,6 +14,42 @@ class ObjectTextParserTest {
         assertEquals("Buku", ObjectTextParser.translateLabel("Book"))
         assertEquals("Buku Tulis", ObjectTextParser.translateLabel("Notebook"))
         assertEquals("Remote Kontrol", ObjectTextParser.translateLabel("Remote control"))
+        assertEquals("Botol Air", ObjectTextParser.translateLabel("Water bottle"))
+    }
+
+    @Test
+    fun `classifies mineral water bottle accurately instead of Tableware`() {
+        val result = ObjectTextParser.buildObjectResult(
+            rawLabels = listOf(
+                "Tableware" to 0.78f,
+                "Bottle" to 0.61f,
+                "Water" to 0.58f
+            ),
+            recognizedLines = listOf(
+                "Le Minerale",
+                "Air Mineral Pegunungan",
+                "600 ml",
+                "Diproduksi oleh PT Tirta Fresindo Jaya",
+                "BPOM RI MD 265210001234",
+                "!"
+            )
+        )
+        assertEquals("Air Mineral Botol (Le Minerale)", result.primaryName)
+        assertNotNull(result.productInfo)
+        assertEquals("Le Minerale", result.productInfo!!.brand)
+        assertEquals("600 ml", result.productInfo!!.volume)
+        assertEquals("PT Tirta Fresindo Jaya", result.productInfo!!.producer)
+        assertEquals("Le Minerale air mineral", result.productInfo!!.suggestedSearchQuery)
+        assertTrue(result.detectedTextLines.none { it == "!" })
+    }
+
+    @Test
+    fun `classifies generic bottle with water label as Air Mineral Botol even without OCR`() {
+        val result = ObjectTextParser.buildObjectResult(
+            rawLabels = listOf("Tableware" to 0.75f, "Bottle" to 0.62f, "Liquid" to 0.57f),
+            recognizedLines = emptyList()
+        )
+        assertEquals("Air Mineral Botol", result.primaryName)
     }
 
     @Test

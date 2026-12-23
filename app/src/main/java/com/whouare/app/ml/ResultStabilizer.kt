@@ -194,6 +194,21 @@ class ResultStabilizer(
                     (if (info.isNotebookHint) 1 else 0)
             }
 
+        val bestProductInfo = winnerSamples
+            .mapNotNull { it.productInfo }
+            .maxByOrNull { info ->
+                (if (info.brand != null) 2 else 0) +
+                    (if (info.volume != null) 1 else 0) +
+                    (if (info.producer != null) 2 else 0) +
+                    (if (info.ingredients != null) 2 else 0) +
+                    (if (info.bpomCode != null) 1 else 0)
+            }
+
+        val mergedTextLines = winnerSamples
+            .flatMap { it.detectedTextLines }
+            .distinctBy { it.lowercase() }
+            .take(8)
+
         val avgConf = winnerSamples.mapNotNull { it.primaryConfidence }
             .takeIf { it.isNotEmpty() }
             ?.average()
@@ -203,6 +218,8 @@ class ResultStabilizer(
             primaryName = winnerEntry.key,
             primaryConfidence = avgConf,
             bookInfo = bestBookInfo,
+            productInfo = bestProductInfo,
+            detectedTextLines = mergedTextLines,
             matchedBrandModel = winnerSamples.firstNotNullOfOrNull { it.matchedBrandModel }
         )
 
