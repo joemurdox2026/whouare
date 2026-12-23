@@ -91,7 +91,7 @@ class ResultStabilizer(
         return when (raw.mode) {
             ScanMode.FACE -> processFaceSample(raw)
             ScanMode.OBJECT -> processObjectSample(raw)
-            ScanMode.SEARCHING -> raw
+            ScanMode.QRIS, ScanMode.SEARCHING -> raw
         }
     }
 
