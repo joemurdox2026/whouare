@@ -884,9 +884,15 @@ private fun ActiveCameraContent(
                         !lensBarcodeInfo?.productName.isNullOrBlank() ->
                             listOfNotNull(lensBarcodeInfo?.brand, lensBarcodeInfo?.productName).joinToString(" ")
                         lensObjectResult != null -> buildObjectSearchQuery(lensObjectResult!!)
+                            .ifBlank { lensObjectResult?.productInfo?.brand.orEmpty() }
+                            .ifBlank { lensObjectResult?.primaryName.orEmpty() }
                         else -> ""
+                    }.trim()
+                    if (query.isBlank() || query == "Tidak Dikenali") {
+                        Toast.makeText(context, "Nama produk belum terdeteksi untuk dicari.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        loadWikiSummary(query)
                     }
-                    loadWikiSummary(query)
                 },
                 onTopicClick = { topic ->
                     isLoadingWiki = true

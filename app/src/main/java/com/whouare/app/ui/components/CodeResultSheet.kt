@@ -331,7 +331,7 @@ fun CodeResultSheet(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Tanya AI tentang kode ini",
+                                text = "Tanya lebih detail",
                                 color = TextSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium

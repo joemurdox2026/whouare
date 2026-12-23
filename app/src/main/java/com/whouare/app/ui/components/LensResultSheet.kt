@@ -270,9 +270,11 @@ fun LensResultSheet(
                     )
                     LensActionPill(
                         icon = Icons.Rounded.Search,
-                        label = "Cari Detail",
+                        label = if (isLoadingWiki) "Mencari..." else "Cari Detail",
                         accent = AccentEmerald,
-                        onClick = onSearchMore
+                        onClick = {
+                            if (!isLoadingWiki) onSearchMore()
+                        }
                     )
                     if (!hasApiKey) {
                         LensActionPill(
@@ -281,6 +283,60 @@ fun LensResultSheet(
                             accent = WarningAmber,
                             onClick = onOpenSettings
                         )
+                    }
+                }
+
+                // Hasil Pencarian Detail / Referensi (langsung tampil di bawah tombol aksi)
+                if (isLoadingWiki) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SurfaceElevated)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = AccentCyan, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("Mencari informasi detail...", color = TextSecondary, fontSize = 12.sp)
+                    }
+                } else if (wikiResponse != null) {
+                    if (!wikiResponse.summary.isNullOrBlank()) {
+                        DetailCard(title = "Referensi • ${wikiResponse.sourceName ?: "Wikipedia"}") {
+                            wikiResponse.title?.let {
+                                Text(it, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Text(wikiResponse.summary, color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp)
+                            if (wikiResponse.relatedTopics.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("Topik Terkait:", color = AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                wikiResponse.relatedTopics.forEach { topic ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(BgDark.copy(alpha = 0.5f))
+                                            .clickable { onTopicClick(topic) }
+                                            .padding(10.dp)
+                                    ) {
+                                        Text(topic.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        if (topic.snippet.isNotBlank()) {
+                                            Text(
+                                                topic.snippet,
+                                                color = TextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (!wikiResponse.errorMessage.isNullOrBlank()) {
+                        DetailCard(title = "Cari Detail") {
+                            Text(wikiResponse.errorMessage, color = WarningAmber, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
                     }
                 }
 
@@ -334,7 +390,7 @@ fun LensResultSheet(
                         )
                 ) {
                     DetailCard(
-                        title = if (objectResult.poweredByAi) "Ringkasan & Spesifikasi AI" else "Kesimpulan Produk"
+                        title = if (objectResult.poweredByAi) "Description" else "Kesimpulan Produk"
                     ) {
                         product.description?.let {
                             Text(it, color = TextPrimary, fontSize = 13.sp, lineHeight = 19.sp)
@@ -362,54 +418,6 @@ fun LensResultSheet(
                             fontSize = 12.sp,
                             lineHeight = 17.sp
                         )
-                    }
-                }
-
-                // Info Wikipedia In-App
-                if (isLoadingWiki) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(SurfaceElevated)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(color = AccentCyan, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text("Mencari referensi Wikipedia...", color = TextSecondary, fontSize = 12.sp)
-                    }
-                } else if (wikiResponse != null && !wikiResponse.summary.isNullOrBlank()) {
-                    DetailCard(title = "Referensi • ${wikiResponse.sourceName ?: "Wikipedia"}") {
-                        wikiResponse.title?.let {
-                            Text(it, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(wikiResponse.summary, color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp)
-                        if (wikiResponse.relatedTopics.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("Topik Terkait:", color = AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            wikiResponse.relatedTopics.forEach { topic ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(BgDark.copy(alpha = 0.5f))
-                                        .clickable { onTopicClick(topic) }
-                                        .padding(10.dp)
-                                ) {
-                                    Text(topic.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    if (topic.snippet.isNotBlank()) {
-                                        Text(
-                                            topic.snippet,
-                                            color = TextSecondary,
-                                            fontSize = 11.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 

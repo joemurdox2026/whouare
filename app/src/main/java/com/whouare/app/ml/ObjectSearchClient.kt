@@ -45,11 +45,15 @@ object ObjectSearchClient {
             )
         }
 
-        // 1. Coba Wikipedia Bahasa Indonesia lebih dulu
-        fetchWikipediaDetails("id", cleanQuery)?.let { return it }
+        val candidates = buildSearchCandidates(cleanQuery)
 
-        // 2. Fallback ke Wikipedia Bahasa Inggris
-        fetchWikipediaDetails("en", cleanQuery)?.let { return it }
+        for (candidate in candidates) {
+            // 1. Coba Wikipedia Bahasa Indonesia lebih dulu
+            fetchWikipediaDetails("id", candidate)?.let { return it }
+
+            // 2. Fallback ke Wikipedia Bahasa Inggris
+            fetchWikipediaDetails("en", candidate)?.let { return it }
+        }
 
         return ObjectSearchResponse(
             query = cleanQuery,
@@ -57,6 +61,17 @@ object ObjectSearchClient {
             summary = "Informasi detail otomatis belum ditemukan di Wikipedia untuk \"$cleanQuery\". Coba arahkan kamera lebih jelas ke nama/merek/judul benda lalu pindai ulang.",
             sourceName = "Wikipedia"
         )
+    }
+
+    private fun buildSearchCandidates(query: String): List<String> {
+        val cleaned = query.replace(Regex("""\s+"""), " ").trim()
+        val words = cleaned.split(" ").filter { it.isNotBlank() }
+        return buildList {
+            add(cleaned)
+            if (words.size > 3) add(words.take(3).joinToString(" "))
+            if (words.size > 2) add(words.take(2).joinToString(" "))
+            if (words.size > 1 && words.first().length >= 3) add(words.first())
+        }.distinct()
     }
 
     /**
@@ -139,13 +154,14 @@ object ObjectSearchClient {
     private fun httpGet(url: URL): String? {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 7000
-            readTimeout = 7000
-            setRequestProperty("User-Agent", "whouare-android/1.0")
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "whoareu-android/1.0 (https://github.com/joemurdox2026/whouare)")
+            setRequestProperty("Accept", "application/json")
         }
         return try {
             if (conn.responseCode in 200..299) {
-                BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             } else {
                 null
             }
