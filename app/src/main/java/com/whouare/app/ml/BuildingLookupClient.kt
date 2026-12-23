@@ -291,7 +291,7 @@ object BuildingLookupClient {
             longitude = longitude,
             description = json.optString("deskripsi").takeIf { it.isNotBlank() },
             notes = json.optString("catatan").takeIf { it.isNotBlank() },
-            sourceLabel = if (latitude != null) "Vision AI + OpenStreetMap" else "Vision AI ($modelName)",
+            sourceLabel = "whoareu",
             nearbyPlaces = nearbyPlaces,
             poweredByAi = true
         )

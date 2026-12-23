@@ -282,7 +282,7 @@ Jika gambar kurang jelas atau buram, tetap jelaskan perkiraan terbaik dengan juj
                         bpomCode = bpom,
                         description = description,
                         notes = notes,
-                        sourceLabel = "Vision AI ($modelName)",
+                        sourceLabel = "whoareu",
                         suggestedSearchQuery = query
                     ),
                     detectedTextLines = ocrLines.take(8),
@@ -295,7 +295,7 @@ Jika gambar kurang jelas atau buram, tetap jelaskan perkiraan terbaik dengan juj
                     primaryName = "Hasil Analisis AI",
                     productInfo = ProductInfo(
                         description = cleaned,
-                        sourceLabel = "Vision AI ($modelName)"
+                        sourceLabel = "whoareu"
                     ),
                     poweredByAi = true
                 )

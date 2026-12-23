@@ -144,17 +144,19 @@ fun ResultCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shield,
-                    contentDescription = null,
+                    contentDescription = if (result.mode == ScanMode.FACE) "100% Offline" else "Privat",
                     tint = AccentEmerald,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (result.mode == ScanMode.FACE) "100% Offline" else "Privat",
-                    color = AccentEmerald,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                if (result.mode == ScanMode.FACE) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "100% Offline",
+                        color = AccentEmerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 

@@ -31,7 +31,7 @@ class BuildingLookupClientTest {
         assertTrue(result.poweredByAi)
         assertEquals("Gedung Sate", result.buildingName)
         assertEquals("Jl. Diponegoro No.22, Bandung, Jawa Barat", result.address)
-        assertEquals("Vision AI + OpenStreetMap", result.sourceLabel)
+        assertEquals("whoareu", result.sourceLabel)
     }
 
     @Test

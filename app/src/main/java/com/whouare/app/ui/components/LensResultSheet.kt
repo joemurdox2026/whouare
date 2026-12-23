@@ -415,7 +415,7 @@ fun LensResultSheet(
 
                 // Fitur "Tanya tentang produk ini" (Ask about this image ala Google Lens)
                 if (hasApiKey && snapshotBitmap != null) {
-                    DetailCard(title = "Tanya AI tentang produk ini", icon = Icons.Rounded.QuestionAnswer) {
+                    DetailCard(title = "Tanya lebih detail", icon = Icons.Rounded.QuestionAnswer) {
                         chatMessages.forEach { msg ->
                             Column(
                                 modifier = Modifier

@@ -306,7 +306,7 @@ fun BuildingResultSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.QuestionAnswer, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tanya AI tentang gedung ini", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text("Tanya lebih detail tentang gedung", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
 
                         chatMessages.forEach { msg ->
