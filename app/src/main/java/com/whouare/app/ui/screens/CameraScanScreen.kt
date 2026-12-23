@@ -90,6 +90,7 @@ import com.whouare.app.ml.ObjectSearchResponse
 import com.whouare.app.ml.QrisInfo
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
+import com.whouare.app.ml.SecureKeyStore
 import com.whouare.app.ui.components.FaceOverlay
 import com.whouare.app.ui.components.ResultCard
 import com.whouare.app.ui.theme.AccentCyan
@@ -105,10 +106,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
-
-private const val PREFS_NAME = "whouare_ai_settings"
-private const val KEY_GEMINI_API_KEY = "gemini_api_key"
-private const val KEY_GEMINI_MODEL = "gemini_model"
 
 @Composable
 fun CameraScanScreen() {
@@ -150,21 +147,14 @@ private fun ActiveCameraContent() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
     // Default kamera aktif: kamera belakang
     var useFrontCamera by remember { mutableStateOf(false) }
     var isTorchOn by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
 
-    var geminiApiKey by remember { mutableStateOf(prefs.getString(KEY_GEMINI_API_KEY, "").orEmpty()) }
-    var geminiModel by remember {
-        mutableStateOf(
-            prefs.getString(KEY_GEMINI_MODEL, GeminiVisionClient.DEFAULT_MODEL)
-                .orEmpty()
-                .ifBlank { GeminiVisionClient.DEFAULT_MODEL }
-        )
-    }
+    var geminiApiKey by remember { mutableStateOf(SecureKeyStore.loadApiKey(context)) }
+    var geminiModel by remember { mutableStateOf(SecureKeyStore.loadModel(context)) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     var isScanning by remember { mutableStateOf(false) }
@@ -616,7 +606,7 @@ private fun ActiveCameraContent() {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Privasi: API Key disimpan lokal di HP ini. Foto wajah manusia TIDAK PERNAH dikirim ke cloud.",
+                        text = "Privasi: API Key dienkripsi dengan Android Keystore (AES-256-GCM) di HP ini. Foto wajah manusia TIDAK PERNAH dikirim ke cloud.",
                         fontSize = 11.sp,
                         color = AccentEmerald,
                         lineHeight = 15.sp
@@ -630,14 +620,12 @@ private fun ActiveCameraContent() {
                         val trimmedModel = modelDraft.trim().ifBlank { GeminiVisionClient.DEFAULT_MODEL }
                         geminiApiKey = trimmedKey
                         geminiModel = trimmedModel
-                        prefs.edit()
-                            .putString(KEY_GEMINI_API_KEY, trimmedKey)
-                            .putString(KEY_GEMINI_MODEL, trimmedModel)
-                            .apply()
+                        SecureKeyStore.saveApiKey(context, trimmedKey)
+                        SecureKeyStore.saveModel(context, trimmedModel)
                         showSettingsDialog = false
                         Toast.makeText(
                             context,
-                            if (trimmedKey.isNotBlank()) "Vision AI diaktifkan" else "Vision AI dinonaktifkan",
+                            if (trimmedKey.isNotBlank()) "Vision AI diaktifkan (key terenkripsi)" else "Vision AI dinonaktifkan",
                             Toast.LENGTH_SHORT
                         ).show()
                     },
