@@ -1,17 +1,21 @@
 package com.whouare.app.ui.screens
 
 import android.Manifest
-import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,10 +37,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +70,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +81,7 @@ import com.whouare.app.ml.FaceAnalyzer
 import com.whouare.app.ml.ObjectAnalysisResult
 import com.whouare.app.ml.ObjectSearchClient
 import com.whouare.app.ml.ObjectSearchResponse
+import com.whouare.app.ml.QrisInfo
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
 import com.whouare.app.ui.components.FaceOverlay
@@ -79,13 +89,15 @@ import com.whouare.app.ui.components.ResultCard
 import com.whouare.app.ui.theme.AccentCyan
 import com.whouare.app.ui.theme.AccentEmerald
 import com.whouare.app.ui.theme.BgDark
+import com.whouare.app.ui.theme.DangerRed
 import com.whouare.app.ui.theme.SurfaceDark
+import com.whouare.app.ui.theme.SurfaceElevated
 import com.whouare.app.ui.theme.TextPrimary
 import com.whouare.app.ui.theme.TextSecondary
+import com.whouare.app.ui.theme.WarningAmber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 @Composable
@@ -129,7 +141,11 @@ private fun ActiveCameraContent() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
+    // Default kamera aktif: kamera belakang
     var useFrontCamera by remember { mutableStateOf(false) }
+    var isTorchOn by remember { mutableStateOf(false) }
+    var activeCamera by remember { mutableStateOf<Camera?>(null) }
+
     var isScanning by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
     var showSearchDialog by remember { mutableStateOf(false) }
@@ -159,7 +175,7 @@ private fun ActiveCameraContent() {
                     if (!currentScanning) return@execute
                     val updated = stabilizer.update(rawResult)
                     analysisResult = updated
-                    // Jika informasi sudah terkunci/diperoleh, hentikan pemindaian otomatis sampai Start ditekan lagi
+                    // Berhenti otomatis setelah hasil didapat sampai tombol Start ditekan kembali
                     if (updated.isLocked) {
                         isScanning = false
                     }
@@ -170,6 +186,7 @@ private fun ActiveCameraContent() {
 
     DisposableEffect(Unit) {
         onDispose {
+            activeCamera?.cameraControl?.enableTorch(false)
             stabilizer.reset()
             analysisResult = FaceAnalysisResult()
             faceAnalyzer.close()
@@ -200,12 +217,18 @@ private fun ActiveCameraContent() {
 
             runCatching {
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
+                val boundCamera = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     selector,
                     preview,
                     imageAnalysis
                 )
+                activeCamera = boundCamera
+                if (useFrontCamera) {
+                    isTorchOn = false
+                } else {
+                    boundCamera.cameraControl.enableTorch(isTorchOn)
+                }
             }
         }
 
@@ -218,11 +241,15 @@ private fun ActiveCameraContent() {
         }
     }
 
-    // Fitur Search HANYA berlaku untuk objek bukan manusia (ScanMode.OBJECT yang sudah terkunci)
+    // Fitur Search HANYA berlaku untuk objek bukan manusia
     val canSearchObject = analysisResult.mode == ScanMode.OBJECT &&
         analysisResult.isLocked &&
         analysisResult.objectResult != null &&
         analysisResult.objectResult?.primaryName != "Tidak Dikenali"
+
+    val canCopyResult = analysisResult.isLocked && (
+        analysisResult.mode == ScanMode.QRIS || analysisResult.mode == ScanMode.OBJECT
+    )
 
     Box(
         modifier = Modifier
@@ -239,7 +266,7 @@ private fun ActiveCameraContent() {
             color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
-        // Header bar
+        // Header bar (Judul + Flash + Ganti Kamera)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -273,23 +300,45 @@ private fun ActiveCameraContent() {
                 }
             }
 
-            IconButton(
-                onClick = {
-                    useFrontCamera = !useFrontCamera
-                },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(SurfaceDark.copy(alpha = 0.78f))
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Cameraswitch,
-                    contentDescription = "Ganti Kamera",
-                    tint = TextPrimary
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!useFrontCamera) {
+                    IconButton(
+                        onClick = {
+                            val next = !isTorchOn
+                            isTorchOn = next
+                            activeCamera?.cameraControl?.enableTorch(next)
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (isTorchOn) WarningAmber.copy(alpha = 0.9f)
+                                else SurfaceDark.copy(alpha = 0.78f)
+                            )
+                    ) {
+                        Icon(
+                            imageVector = if (isTorchOn) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                            contentDescription = "Lampu Flash",
+                            tint = if (isTorchOn) BgDark else TextPrimary
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { useFrontCamera = !useFrontCamera },
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(SurfaceDark.copy(alpha = 0.78f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cameraswitch,
+                        contentDescription = "Ganti Kamera",
+                        tint = TextPrimary
+                    )
+                }
             }
         }
 
-        // Bottom result card + tombol Start & Search
+        // Bottom result card + tombol Start/Stop, Search (non-manusia), dan Copy
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -310,18 +359,20 @@ private fun ActiveCameraContent() {
             ) {
                 Button(
                     onClick = {
-                        stabilizer.reset()
-                        analysisResult = FaceAnalysisResult()
-                        searchResponse = null
-                        showSearchDialog = false
-                        isScanning = true
+                        if (isScanning) {
+                            // Stop manual saat sedang memindai
+                            isScanning = false
+                        } else {
+                            stabilizer.reset()
+                            analysisResult = FaceAnalysisResult()
+                            searchResponse = null
+                            showSearchDialog = false
+                            isScanning = true
+                        }
                     },
-                    enabled = !isScanning,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentCyan,
-                        contentColor = BgDark,
-                        disabledContainerColor = SurfaceDark.copy(alpha = 0.85f),
-                        disabledContentColor = TextSecondary
+                        containerColor = if (isScanning) DangerRed else AccentCyan,
+                        contentColor = if (isScanning) TextPrimary else BgDark
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -329,17 +380,17 @@ private fun ActiveCameraContent() {
                         .height(50.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = if (isScanning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                         contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isScanning) "Memindai..." else "Start",
+                        text = if (isScanning) "Stop" else "Start",
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                // Tombol Search hanya aktif untuk objek bukan manusia
+                // Tombol Search hanya muncul untuk objek bukan manusia
                 if (canSearchObject) {
                     Button(
                         onClick = {
@@ -375,10 +426,37 @@ private fun ActiveCameraContent() {
                         )
                     }
                 }
+
+                // Tombol Salin cepat untuk hasil QRIS atau objek
+                if (canCopyResult) {
+                    IconButton(
+                        onClick = {
+                            val textToCopy = when (analysisResult.mode) {
+                                ScanMode.QRIS -> analysisResult.qrisInfo?.let(::formatQrisCopyText).orEmpty()
+                                ScanMode.OBJECT -> analysisResult.objectResult?.let(::formatObjectCopyText).orEmpty()
+                                else -> ""
+                            }
+                            if (textToCopy.isNotBlank()) {
+                                copyToClipboard(context, "Hasil whouare", textToCopy)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SurfaceDark.copy(alpha = 0.9f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Salin Hasil",
+                            tint = AccentCyan
+                        )
+                    }
+                }
             }
         }
     }
 
+    // Dialog detail in-app (TANPA membuka browser)
     if (showSearchDialog) {
         val currentQuery = analysisResult.objectResult?.let(::buildObjectSearchQuery).orEmpty()
         AlertDialog(
@@ -387,74 +465,141 @@ private fun ActiveCameraContent() {
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
             title = {
-                Text(
-                    text = searchResponse?.title ?: currentQuery.ifBlank { "Info Objek" },
-                    fontWeight = FontWeight.Bold
-                )
+                Column {
+                    Text(
+                        text = searchResponse?.title ?: currentQuery.ifBlank { "Info Detail Objek" },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    searchResponse?.description?.let { desc ->
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = desc,
+                            color = AccentCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             },
             text = {
                 when {
                     isSearching -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(vertical = 8.dp)
                         ) {
                             CircularProgressIndicator(
                                 color = AccentCyan,
                                 modifier = Modifier.size(22.dp),
                                 strokeWidth = 2.5.dp
                             )
-                            Text("Mencari informasi detail untuk \"$currentQuery\"...")
+                            Text("Mengambil informasi detail untuk \"$currentQuery\"...")
                         }
                     }
                     searchResponse != null -> {
+                        val response = searchResponse!!
                         Column(
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = searchResponse?.summary ?: searchResponse?.errorMessage.orEmpty(),
+                                text = response.summary ?: response.errorMessage.orEmpty(),
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp
                             )
-                            searchResponse?.sourceName?.let { src ->
+
+                            response.sourceName?.let { src ->
                                 Text(
-                                    text = "Sumber: $src (hanya teks nama objek yang dikirim)",
+                                    text = "Sumber: $src • Hanya teks nama objek yang dikirim",
                                     color = TextSecondary,
                                     fontSize = 11.sp
                                 )
+                            }
+
+                            if (response.relatedTopics.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Topik Terkait (ketuk untuk lihat di sini):",
+                                    color = AccentCyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                response.relatedTopics.forEach { topic ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(SurfaceElevated)
+                                            .clickable {
+                                                isSearching = true
+                                                coroutineScope.launch {
+                                                    val detail = withContext(Dispatchers.IO) {
+                                                        ObjectSearchClient.fetchTopicDetail(topic)
+                                                    }
+                                                    searchResponse = detail.copy(
+                                                        relatedTopics = response.relatedTopics.filterNot {
+                                                            it.title == topic.title
+                                                        }
+                                                    )
+                                                    isSearching = false
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = topic.title,
+                                            color = TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (topic.snippet.isNotBlank()) {
+                                            Text(
+                                                text = topic.snippet,
+                                                color = TextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                OutlinedButton(
-                    onClick = {
-                        val targetUrl = searchResponse?.pageUrl ?: run {
-                            val encoded = URLEncoder.encode(currentQuery, "UTF-8")
-                            "https://www.google.com/search?q=$encoded"
-                        }
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInBrowser,
-                        contentDescription = null,
-                        tint = AccentCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Buka di Browser", color = AccentCyan)
+                TextButton(onClick = { showSearchDialog = false }) {
+                    Text("Tutup", color = AccentCyan, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSearchDialog = false }) {
-                    Text("Tutup", color = TextSecondary)
+                val summary = searchResponse?.summary
+                if (!summary.isNullOrBlank() && !isSearching) {
+                    OutlinedButton(
+                        onClick = {
+                            copyToClipboard(
+                                context,
+                                searchResponse?.title ?: "Info Objek",
+                                "${searchResponse?.title.orEmpty()}\n\n$summary"
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = AccentEmerald,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Salin", color = AccentEmerald)
+                    }
                 }
             }
         )
@@ -473,6 +618,34 @@ private fun buildObjectSearchQuery(objectResult: ObjectAnalysisResult): String {
         !objectResult.matchedBrandModel.isNullOrBlank() -> objectResult.matchedBrandModel
         else -> objectResult.primaryName
     }.trim()
+}
+
+private fun formatQrisCopyText(qris: QrisInfo): String {
+    return buildString {
+        appendLine("Klasifikasi: ${qris.safetyLevel.label}")
+        qris.merchantName?.let { appendLine("Merchant: $it") }
+        qris.merchantCity?.let { appendLine("Kota: $it") }
+        qris.nmid?.let { appendLine("NMID: $it") }
+        qris.qrType?.let { appendLine("Tipe: $it") }
+        qris.amount?.let { appendLine("Nominal: ${qris.currency ?: "IDR"} $it") }
+        append("Payload: ${qris.rawPayload}")
+    }
+}
+
+private fun formatObjectCopyText(obj: ObjectAnalysisResult): String {
+    return buildString {
+        appendLine("Objek: ${obj.primaryName}")
+        obj.bookInfo?.title?.let { appendLine("Judul: $it") }
+        obj.bookInfo?.author?.let { appendLine("Penulis: $it") }
+        obj.bookInfo?.publisher?.let { appendLine("Penerbit: $it") }
+        obj.matchedBrandModel?.let { appendLine("Merek/Model: $it") }
+    }.trim()
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, "Disalin ke clipboard", Toast.LENGTH_SHORT).show()
 }
 
 @Composable

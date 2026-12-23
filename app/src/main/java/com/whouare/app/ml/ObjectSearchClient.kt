@@ -8,21 +8,31 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Hasil pencarian informasi detail objek non-manusia dari internet.
+ * Topik terkait yang bisa dipilih langsung di dalam aplikasi tanpa membuka browser.
+ */
+data class SearchTopicItem(
+    val title: String,
+    val snippet: String,
+    val lang: String
+)
+
+/**
+ * Hasil pencarian informasi detail objek non-manusia dari internet (ditampilkan di dalam app).
  */
 data class ObjectSearchResponse(
     val query: String,
     val title: String? = null,
+    val description: String? = null,
     val summary: String? = null,
     val sourceName: String? = null,
-    val pageUrl: String? = null,
+    val relatedTopics: List<SearchTopicItem> = emptyList(),
     val errorMessage: String? = null
 )
 
 /**
- * Mencari ringkasan informasi objek (BUKAN manusia) menggunakan Wikipedia REST API
- * publik (tanpa API key). Hanya mengirim teks nama objek — tidak pernah mengirim foto
- * maupun data wajah.
+ * Mencari informasi detail objek (BUKAN manusia) menggunakan Wikipedia REST API publik
+ * (tanpa API key). Hanya mengirim teks nama objek — tidak pernah mengirim foto
+ * maupun data wajah. Semua hasil ditampilkan di dalam aplikasi tanpa membuka browser.
  */
 object ObjectSearchClient {
 
@@ -36,50 +46,94 @@ object ObjectSearchClient {
         }
 
         // 1. Coba Wikipedia Bahasa Indonesia lebih dulu
-        fetchWikipediaSummary("id", cleanQuery)?.let { return it }
+        fetchWikipediaDetails("id", cleanQuery)?.let { return it }
 
         // 2. Fallback ke Wikipedia Bahasa Inggris
-        fetchWikipediaSummary("en", cleanQuery)?.let { return it }
+        fetchWikipediaDetails("en", cleanQuery)?.let { return it }
 
         return ObjectSearchResponse(
             query = cleanQuery,
-            summary = "Ringkasan otomatis tidak ditemukan untuk \"$cleanQuery\". Tekan tombol \"Buka di Browser\" untuk melihat hasil pencarian lengkap.",
+            title = cleanQuery,
+            summary = "Informasi detail otomatis belum ditemukan di Wikipedia untuk \"$cleanQuery\". Coba arahkan kamera lebih jelas ke nama/merek/judul benda lalu pindai ulang.",
             sourceName = "Wikipedia"
         )
     }
 
-    private fun fetchWikipediaSummary(lang: String, query: String): ObjectSearchResponse? {
+    /**
+     * Mengambil ringkasan spesifik untuk salah satu topik terkait saat pengguna mengetuknya di dalam app.
+     */
+    fun fetchTopicDetail(topic: SearchTopicItem): ObjectSearchResponse {
+        return fetchSummaryByTitle(topic.lang, topic.title, topic.title)
+            ?: ObjectSearchResponse(
+                query = topic.title,
+                title = topic.title,
+                summary = topic.snippet.ifBlank { "Detail tambahan tidak tersedia." },
+                sourceName = if (topic.lang == "id") "Wikipedia Indonesia" else "Wikipedia English"
+            )
+    }
+
+    private fun fetchWikipediaDetails(lang: String, query: String): ObjectSearchResponse? {
         return runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val searchUrl = URL("https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=1&format=json")
+            val searchUrl = URL(
+                "https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=4&format=json"
+            )
             val searchJson = httpGet(searchUrl) ?: return null
             val results = JSONObject(searchJson)
                 .optJSONObject("query")
                 ?.optJSONArray("search")
             if (results == null || results.length() == 0) return null
 
-            val title = results.getJSONObject(0).optString("title").takeIf { it.isNotBlank() }
+            val firstTitle = results.getJSONObject(0).optString("title").takeIf { it.isNotBlank() }
                 ?: return null
 
+            val related = mutableListOf<SearchTopicItem>()
+            for (i in 1 until results.length()) {
+                val item = results.getJSONObject(i)
+                val t = item.optString("title").takeIf { it.isNotBlank() } ?: continue
+                val snip = stripHtml(item.optString("snippet"))
+                related.add(SearchTopicItem(title = t, snippet = snip, lang = lang))
+            }
+
+            val main = fetchSummaryByTitle(lang, firstTitle, query)
+            main?.copy(relatedTopics = related) ?: ObjectSearchResponse(
+                query = query,
+                title = firstTitle,
+                summary = stripHtml(results.getJSONObject(0).optString("snippet")),
+                sourceName = if (lang == "id") "Wikipedia Indonesia" else "Wikipedia English",
+                relatedTopics = related
+            )
+        }.getOrNull()
+    }
+
+    private fun fetchSummaryByTitle(lang: String, title: String, originalQuery: String): ObjectSearchResponse? {
+        return runCatching {
             val titleEncoded = URLEncoder.encode(title.replace(' ', '_'), "UTF-8")
             val summaryUrl = URL("https://$lang.wikipedia.org/api/rest_v1/page/summary/$titleEncoded")
             val summaryJson = httpGet(summaryUrl) ?: return null
             val obj = JSONObject(summaryJson)
-
             val extract = obj.optString("extract").takeIf { it.isNotBlank() } ?: return null
-            val pageUrl = obj.optJSONObject("content_urls")
-                ?.optJSONObject("desktop")
-                ?.optString("page")
-                ?.takeIf { it.isNotBlank() }
+            val description = obj.optString("description").takeIf { it.isNotBlank() }
 
             ObjectSearchResponse(
-                query = query,
+                query = originalQuery,
                 title = obj.optString("title").ifBlank { title },
+                description = description,
                 summary = extract,
-                sourceName = if (lang == "id") "Wikipedia Indonesia" else "Wikipedia English",
-                pageUrl = pageUrl
+                sourceName = if (lang == "id") "Wikipedia Indonesia" else "Wikipedia English"
             )
         }.getOrNull()
+    }
+
+    private fun stripHtml(raw: String): String {
+        return raw
+            .replace(Regex("<[^>]*>"), "")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .trim()
     }
 
     private fun httpGet(url: URL): String? {
