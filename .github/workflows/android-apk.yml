@@ -33,16 +33,31 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run unit tests & build debug APK
+      - name: Run unit tests & build signed release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle testDebugUnitTest assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/whoareu.apk
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export KEYSTORE_PATH="$RUNNER_TEMP/whoareu-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            trap 'rm -f "$KEYSTORE_PATH"' EXIT
+            gradle testDebugUnitTest assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/whoareu.apk
+          else
+            echo "No release keystore secret found (e.g. fork PR); running unit tests & debug build."
+            gradle testDebugUnitTest assembleDebug --no-daemon
+            mkdir -p app/build/outputs/apk/release
+            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/whoareu.apk
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: whoareu
-          path: app/build/outputs/apk/debug/whoareu.apk
+          path: app/build/outputs/apk/release/whoareu.apk
           if-no-files-found: error
 
       - name: Publish direct APK download release
@@ -50,15 +65,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-debug
-          name: "whoareu (Debug APK Terbaru)"
+          name: "whoareu (Signed Release APK)"
           body: |
-            Build APK otomatis dari commit `${{ github.sha }}`.
+            Build **Signed Release APK** otomatis dari commit `${{ github.sha }}` (ditandatangani menggunakan release keystore pribadi di GitHub Secrets).
 
             **Cara install di HP Android:**
-            1. Unduh file `whoareu.apk` di bawah ini.
-            2. Buka file `whoareu.apk` dari notifikasi / File Manager.
-            3. Jika diminta, izinkan **"Install dari sumber tidak dikenal"** untuk browser Anda.
-            4. Setelah terpasang, pemindaian wajah/benda/QRIS berjalan **offline** tanpa menyimpan data.
-          prerelease: true
+            1. *(Khusus pertama kali pindah dari Debug APK)*: **Uninstall** versi lama `whoareu` terlebih dahulu.
+            2. Unduh file `whoareu.apk` di bawah ini.
+            3. Buka file `whoareu.apk` dari notifikasi / File Manager dan izinkan install jika diminta.
+            4. Pemindaian wajah berjalan **100% offline** tanpa menyimpan data.
+          prerelease: false
           make_latest: "true"
-          files: app/build/outputs/apk/debug/whoareu.apk
+          files: app/build/outputs/apk/release/whoareu.apk
