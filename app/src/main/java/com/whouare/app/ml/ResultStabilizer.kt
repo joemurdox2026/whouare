@@ -30,10 +30,12 @@ class ResultStabilizer(
     }
 
     fun update(raw: FaceAnalysisResult): FaceAnalysisResult {
-        if (raw.mode == ScanMode.QRIS && raw.qrisInfo != null) {
+        if ((raw.mode == ScanMode.QRIS && raw.qrisInfo != null) ||
+            (raw.mode == ScanMode.BARCODE && raw.barcodeInfo != null)
+        ) {
             val locked = raw.copy(isLocked = true, stabilityProgress = 1f)
             lockedResult = locked
-            activeMode = ScanMode.QRIS
+            activeMode = raw.mode
             mismatchCount = 0
             return locked
         }
@@ -91,7 +93,7 @@ class ResultStabilizer(
         return when (raw.mode) {
             ScanMode.FACE -> processFaceSample(raw)
             ScanMode.OBJECT -> processObjectSample(raw)
-            ScanMode.QRIS, ScanMode.SEARCHING -> raw
+            ScanMode.QRIS, ScanMode.BARCODE, ScanMode.SEARCHING -> raw
         }
     }
 

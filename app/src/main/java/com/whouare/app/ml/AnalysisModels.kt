@@ -7,7 +7,8 @@ enum class ScanMode {
     SEARCHING,
     FACE,
     OBJECT,
-    QRIS
+    QRIS,
+    BARCODE
 }
 
 /**
@@ -43,6 +44,25 @@ data class QrisInfo(
     val billNumber: String? = null,
     val terminalId: String? = null,
     val providerHint: String? = null
+)
+
+/**
+ * Informasi produk hasil scan barcode (EAN-13 / UPC / ISBN) dari Open Food Facts / Open Library.
+ */
+data class BarcodeProductInfo(
+    val barcode: String,
+    val formatLabel: String = "Barcode",
+    val productName: String? = null,
+    val brand: String? = null,
+    val quantity: String? = null,
+    val category: String? = null,
+    val manufacturer: String? = null,
+    val ingredients: String? = null,
+    val nutriScore: String? = null,
+    val allergens: String? = null,
+    val source: String? = null,
+    val isLoading: Boolean = false,
+    val notFoundMessage: String? = null
 )
 
 /**
@@ -110,7 +130,8 @@ data class BookInfo(
 )
 
 /**
- * Informasi produk yang diekstrak secara offline dari label kemasan / OCR.
+ * Informasi produk yang diekstrak secara offline dari label kemasan / OCR
+ * atau secara akurat melalui Cloud Vision AI (Gemini).
  */
 data class ProductInfo(
     val productType: String? = null,
@@ -119,6 +140,9 @@ data class ProductInfo(
     val producer: String? = null,
     val ingredients: String? = null,
     val bpomCode: String? = null,
+    val description: String? = null,
+    val notes: String? = null,
+    val sourceLabel: String? = null,
     val suggestedSearchQuery: String? = null
 )
 
@@ -132,12 +156,14 @@ data class ObjectAnalysisResult(
     val matchedBrandModel: String? = null,
     val bookInfo: BookInfo? = null,
     val productInfo: ProductInfo? = null,
-    val detectedTextLines: List<String> = emptyList()
+    val detectedTextLines: List<String> = emptyList(),
+    val poweredByAi: Boolean = false
 )
 
 /**
  * Hasil analisis sementara di memori (RAM).
- * Tidak pernah disimpan ke penyimpanan lokal maupun dikirim ke internet.
+ * Tidak pernah disimpan ke penyimpanan lokal maupun dikirim ke internet (kecuali
+ * fitur Search / Vision AI untuk objek non-manusia).
  */
 data class FaceAnalysisResult(
     val mode: ScanMode = ScanMode.SEARCHING,
@@ -148,6 +174,7 @@ data class FaceAnalysisResult(
     val mood: MoodResult = MoodResult(MoodType.UNKNOWN),
     val objectResult: ObjectAnalysisResult? = null,
     val qrisInfo: QrisInfo? = null,
+    val barcodeInfo: BarcodeProductInfo? = null,
     val isLocked: Boolean = false,
     val stabilityProgress: Float = 0f
 )

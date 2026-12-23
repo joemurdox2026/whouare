@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.whouare.app.ml.BarcodeProductInfo
 import com.whouare.app.ml.BookInfo
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.GenderLabel
@@ -70,7 +72,10 @@ fun ResultCard(
 
     val headerTitle = when {
         result.isLocked && result.mode == ScanMode.QRIS -> "QRIS / QR • Selesai"
+        result.isLocked && result.mode == ScanMode.BARCODE -> "Barcode Produk • Selesai"
         result.isLocked && result.mode == ScanMode.FACE -> "Wajah • Hasil Pasti"
+        result.isLocked && result.mode == ScanMode.OBJECT && result.objectResult?.poweredByAi == true ->
+            "Vision AI • Hasil Akurat"
         result.isLocked && result.mode == ScanMode.OBJECT -> "Benda • Hasil Pasti"
         isObserving && result.mode == ScanMode.FACE -> "Mengamati Wajah..."
         isObserving && result.mode == ScanMode.OBJECT -> "Mengamati Benda..."
@@ -111,7 +116,11 @@ fun ResultCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (result.isLocked) {
                     Icon(
-                        imageVector = if (result.mode == ScanMode.QRIS) Icons.Rounded.QrCode2 else Icons.Rounded.Lock,
+                        imageVector = if (result.mode == ScanMode.QRIS || result.mode == ScanMode.BARCODE) {
+                            Icons.Rounded.QrCode2
+                        } else {
+                            Icons.Rounded.Lock
+                        },
                         contentDescription = null,
                         tint = headerColor,
                         modifier = Modifier.size(16.dp)
@@ -141,7 +150,7 @@ fun ResultCard(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Scan Offline",
+                    text = if (result.mode == ScanMode.FACE) "100% Offline" else "Privat",
                     color = AccentEmerald,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
@@ -166,14 +175,15 @@ fun ResultCard(
 
         when {
             result.mode == ScanMode.QRIS && result.isLocked -> QrisResultContent(result.qrisInfo)
+            result.mode == ScanMode.BARCODE && result.isLocked -> BarcodeResultContent(result.barcodeInfo)
             result.mode == ScanMode.OBJECT && result.isLocked -> ObjectResultContent(result.objectResult)
             result.mode == ScanMode.FACE && result.isLocked -> FaceResultContent(result)
             isObserving -> ObservingPlaceholder(mode = result.mode)
             isScanning -> IdlePlaceholder(
-                text = "Arahkan kamera ke wajah, benda (mobil/motor/buku/remote), atau kode QRIS."
+                text = "Arahkan kamera ke produk, barcode, kode QRIS, atau wajah di dalam kotak siku."
             )
             else -> IdlePlaceholder(
-                text = "Tekan tombol Start untuk memulai pemindaian. Pemindaian berhenti otomatis setelah hasil didapat."
+                text = "Tekan Start untuk memindai (gaya Google Lens). Tambahkan Gemini API Key di ikon ⚙️ agar hasil benda/produk super akurat."
             )
         }
     }
@@ -215,6 +225,94 @@ private fun ObservingPlaceholder(mode: ScanMode) {
             color = TextSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp
+        )
+    }
+}
+
+@Composable
+private fun BarcodeResultContent(info: BarcodeProductInfo?) {
+    if (info == null) {
+        IdlePlaceholder("Barcode tidak dapat dibaca.")
+        return
+    }
+
+    if (info.isLoading) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(
+                color = AccentCyan,
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp
+            )
+            Text(
+                text = "Mencari produk untuk barcode ${info.barcode}...",
+                color = TextPrimary,
+                fontSize = 13.sp
+            )
+        }
+        return
+    }
+
+    if (info.productName.isNullOrBlank()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            MetaRow("Barcode (${info.formatLabel})", info.barcode)
+            Text(
+                text = info.notFoundMessage ?: "Produk belum terdaftar di database.",
+                color = WarningAmber,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+        return
+    }
+
+    MetricTile(
+        icon = Icons.Rounded.Category,
+        label = "${info.formatLabel} • ${info.barcode}",
+        value = info.productName,
+        isPlaceholder = false,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(SurfaceElevated)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        info.brand?.let { MetaRow("Merek", it) }
+        info.quantity?.let { MetaRow("Isi / Ukuran", it) }
+        info.category?.let { MetaRow("Kategori", it) }
+        info.manufacturer?.let { MetaRow("Produsen / Asal", it) }
+        info.ingredients?.let { MetaRow("Kandungan", it) }
+        info.nutriScore?.let { MetaRow("Nutri-Score", it) }
+        info.allergens?.let { MetaRow("Alergen", it) }
+    }
+
+    info.source?.let { src ->
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Sumber: $src",
+            color = TextSecondary,
+            fontSize = 11.sp
         )
     }
 }
@@ -444,7 +542,9 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
             productInfo.volume != null ||
             productInfo.producer != null ||
             productInfo.ingredients != null ||
-            productInfo.bpomCode != null
+            productInfo.bpomCode != null ||
+            productInfo.description != null ||
+            productInfo.notes != null
         )
 
     if (hasProductDetails && productInfo != null) {
@@ -459,24 +559,41 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Rounded.Category,
+                    imageVector = if (objectResult.poweredByAi) Icons.Rounded.AutoAwesome else Icons.Rounded.Category,
                     contentDescription = null,
-                    tint = AccentCyan,
+                    tint = if (objectResult.poweredByAi) AccentEmerald else AccentCyan,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Kesimpulan Produk",
-                    color = TextSecondary,
+                    text = productInfo.sourceLabel ?: "Kesimpulan Produk",
+                    color = if (objectResult.poweredByAi) AccentEmerald else TextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
             productInfo.brand?.let { MetaRow("Merek", it) }
-            productInfo.volume?.let { MetaRow("Isi / Volume", it) }
+            productInfo.volume?.let { MetaRow("Isi / Spek", it) }
             productInfo.producer?.let { MetaRow("Diproduksi", it) }
             productInfo.ingredients?.let { MetaRow("Kandungan", it) }
-            productInfo.bpomCode?.let { MetaRow("BPOM", it) }
+            productInfo.bpomCode?.let { MetaRow("BPOM / Izin", it) }
+            productInfo.description?.let {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = it,
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            productInfo.notes?.let {
+                Text(
+                    text = "Catatan: $it",
+                    color = AccentCyan,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
         }
     }
 

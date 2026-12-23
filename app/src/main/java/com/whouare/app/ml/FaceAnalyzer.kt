@@ -15,28 +15,36 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Menganalisis frame kamera secara real-time di memori (RAM):
- * 1. Deteksi QR / QRIS (offline ML Kit Barcode Scanning) -> detail & klasifikasi keamanan.
- * 2. Deteksi wajah (offline ML Kit) -> Umur, Jenis Kelamin, Mood.
- * 3. Jika bukan QR/wajah -> crop area tengah (sesuai kotak siku fokus di layar)
- *    lalu jalankan Deteksi Benda & Teks OCR agar bebas noise latar belakang.
- *
- * Tidak ada gambar atau hasil analisis yang disimpan ke disk.
+ * Menganalisis frame kamera secara real-time di memori (RAM), mengikuti arsitektur Google Lens:
+ * 1. Deteksi QR / QRIS -> detail & klasifikasi keamanan (offline).
+ * 2. Deteksi Barcode produk (EAN-13 / EAN-8 / UPC / ISBN) -> lookup Open Food Facts / Open Library.
+ * 3. Deteksi wajah (offline ML Kit + TFLite) -> Umur, Jenis Kelamin, Mood (gambar wajah TIDAK pernah dikirim).
+ * 4. Objek non-manusia -> crop area kotak siku fokus -> ML Kit + OCR (dan snapshot JPEG di RAM
+ *    untuk dikirim ke Cloud Vision AI hanya saat fitur AI aktif / tombol Search ditekan).
  */
 class FaceAnalyzer(
     context: Context,
     private val isFrontCameraProvider: () -> Boolean,
     private val isScanningProvider: () -> Boolean,
+    private val onObjectFocusJpeg: (ByteArray) -> Unit = {},
     private val onResult: (FaceAnalysisResult) -> Unit
 ) : ImageAnalysis.Analyzer, Closeable {
 
     private val barcodeScanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .setBarcodeFormats(
+                Barcode.FORMAT_QR_CODE,
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_CODE_128
+            )
             .build()
     )
 
@@ -88,21 +96,46 @@ class FaceAnalyzer(
             isProcessing.set(false)
         }
 
-        // Langkah 1: Prioritaskan deteksi QR / QRIS terlebih dahulu
+        // Langkah 1: Prioritaskan QR / QRIS dan Barcode produk (EAN/UPC/ISBN)
         barcodeScanner.process(inputImage)
             .addOnSuccessListener { barcodes ->
-                val qrPayload = barcodes.firstNotNullOfOrNull { it.rawValue?.takeIf(String::isNotBlank) }
-                if (qrPayload != null) {
-                    val qrisInfo = QrisParser.parse(qrPayload)
-                    onResult(
-                        FaceAnalysisResult(
-                            mode = ScanMode.QRIS,
-                            faceDetected = false,
-                            qrisInfo = qrisInfo,
-                            isLocked = true,
-                            stabilityProgress = 1f
+                val detected = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
+                if (detected != null) {
+                    val value = detected.rawValue!!.trim()
+                    if (detected.format == Barcode.FORMAT_QR_CODE) {
+                        val qrisInfo = QrisParser.parse(value)
+                        onResult(
+                            FaceAnalysisResult(
+                                mode = ScanMode.QRIS,
+                                faceDetected = false,
+                                qrisInfo = qrisInfo,
+                                isLocked = true,
+                                stabilityProgress = 1f
+                            )
                         )
-                    )
+                    } else {
+                        val formatLabel = when (detected.format) {
+                            Barcode.FORMAT_EAN_13 -> "EAN-13"
+                            Barcode.FORMAT_EAN_8 -> "EAN-8"
+                            Barcode.FORMAT_UPC_A -> "UPC-A"
+                            Barcode.FORMAT_UPC_E -> "UPC-E"
+                            Barcode.FORMAT_CODE_128 -> "Code-128"
+                            else -> "Barcode"
+                        }
+                        onResult(
+                            FaceAnalysisResult(
+                                mode = ScanMode.BARCODE,
+                                faceDetected = false,
+                                barcodeInfo = BarcodeProductInfo(
+                                    barcode = value,
+                                    formatLabel = formatLabel,
+                                    isLoading = true
+                                ),
+                                isLocked = true,
+                                stabilityProgress = 1f
+                            )
+                        )
+                    }
                     releaseResources(null, null)
                 } else {
                     analyzeFaceOrObject(
@@ -146,6 +179,7 @@ class FaceAnalyzer(
             .addOnSuccessListener { faces ->
                 val primaryFace = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
                 if (primaryFace != null) {
+                    // Privasi: foto wajah TIDAK pernah disimpan atau dikirim ke cloud
                     onResult(buildFaceResult(primaryFace, frameWidth, frameHeight, rotatedBitmap))
                 } else {
                     val now = SystemClock.elapsedRealtime()
@@ -153,8 +187,12 @@ class FaceAnalyzer(
                         lastObjectScanMs = now
                         cleanupHandledByObjectScan = true
 
-                        // Crop area tengah sesuai kotak siku fokus agar OCR & label lebih akurat
                         focusCrop = rotatedBitmap?.let(::cropFocusRegion)
+                        // Simpan snapshot JPEG objek non-manusia di RAM saja untuk Vision AI
+                        focusCrop?.let { crop ->
+                            encodeSnapshotJpeg(crop)?.let(onObjectFocusJpeg)
+                        }
+
                         val objectInputImage = if (focusCrop != null) {
                             InputImage.fromBitmap(focusCrop!!, 0)
                         } else {
@@ -199,10 +237,6 @@ class FaceAnalyzer(
             }
     }
 
-    /**
-     * Memotong area fokus tengah (sekitar 74% lebar x 52% tinggi)
-     * agar teks latar belakang dan objek lain di luar kotak siku fokus tidak mengacaukan hasil.
-     */
     private fun cropFocusRegion(bitmap: Bitmap): Bitmap? {
         val cropW = (bitmap.width * FOCUS_WIDTH_RATIO).toInt().coerceAtLeast(1)
         val cropH = (bitmap.height * FOCUS_HEIGHT_RATIO).toInt().coerceAtLeast(1)
@@ -212,6 +246,33 @@ class FaceAnalyzer(
         val safeH = cropH.coerceAtMost(bitmap.height - top)
         if (safeW < 32 || safeH < 32) return null
         return runCatching { Bitmap.createBitmap(bitmap, left, top, safeW, safeH) }.getOrNull()
+    }
+
+    private fun encodeSnapshotJpeg(bitmap: Bitmap): ByteArray? {
+        return runCatching {
+            val maxDim = 768
+            val scale = if (maxOf(bitmap.width, bitmap.height) > maxDim) {
+                maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
+            } else {
+                1f
+            }
+            val target = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * scale).toInt().coerceAtLeast(1),
+                    (bitmap.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                bitmap
+            }
+            val out = ByteArrayOutputStream()
+            target.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            if (target !== bitmap && !target.isRecycled) {
+                target.recycle()
+            }
+            out.toByteArray()
+        }.getOrNull()
     }
 
     private fun buildFaceResult(
