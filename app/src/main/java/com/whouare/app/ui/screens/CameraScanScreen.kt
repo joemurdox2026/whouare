@@ -648,14 +648,18 @@ private fun ActiveCameraContent(
             modifier = Modifier.fillMaxSize()
         )
 
+        val isQrisAiLoading = analysisResult.qrisInfo?.aiAnalysis?.isLoading == true
         FaceOverlay(
             boundingBox = if (captureMode == CaptureMode.FACE && analysisResult.faceDetected) {
                 analysisResult.boundingBox
             } else null,
             captureMode = captureMode,
-            isScanning = isScanning || isLensAnalyzing,
-            isLocked = (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.ASK_ME && captureMode != CaptureMode.CODE && captureMode != CaptureMode.BUILDING && analysisResult.isLocked) ||
-                ((showLensSheet || showAskMeSheet || showCodeSheet || showBuildingSheet) && !isLensAnalyzing),
+            isScanning = isScanning,
+            isAnalyzing = isLensAnalyzing || isQrisAiLoading,
+            isLocked = !isQrisAiLoading && (
+                (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.ASK_ME && captureMode != CaptureMode.CODE && captureMode != CaptureMode.BUILDING && analysisResult.isLocked) ||
+                    ((showLensSheet || showAskMeSheet || showCodeSheet || showBuildingSheet) && !isLensAnalyzing)
+                ),
             color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
