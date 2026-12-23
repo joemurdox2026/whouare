@@ -22,7 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.QuestionAnswer
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Search
@@ -184,7 +186,7 @@ fun LensResultSheet(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.Verified,
                             contentDescription = null,
                             tint = badgeColor,
                             modifier = Modifier.size(12.dp)
@@ -413,7 +415,7 @@ fun LensResultSheet(
 
                 // Fitur "Tanya tentang produk ini" (Ask about this image ala Google Lens)
                 if (hasApiKey && snapshotBitmap != null) {
-                    DetailCard(title = "Tanya AI tentang produk ini", icon = Icons.Rounded.AutoAwesome) {
+                    DetailCard(title = "Tanya AI tentang produk ini", icon = Icons.Rounded.QuestionAnswer) {
                         chatMessages.forEach { msg ->
                             Column(
                                 modifier = Modifier
@@ -527,7 +529,7 @@ private fun LensActionPill(
 @Composable
 private fun DetailCard(
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.AutoAwesome,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Info,
     content: @Composable () -> Unit
 ) {
     Column(

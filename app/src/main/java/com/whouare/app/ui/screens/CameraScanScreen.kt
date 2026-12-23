@@ -37,7 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Code
@@ -970,7 +970,7 @@ private fun ActiveCameraContent(
                         } else {
                             Icon(
                                 imageVector = when (captureMode) {
-                                    CaptureMode.ASK_ME -> Icons.Rounded.AutoAwesome
+                                    CaptureMode.ASK_ME -> Icons.Rounded.School
                                     CaptureMode.CODE -> Icons.Rounded.Code
                                     CaptureMode.BUILDING -> Icons.Rounded.Apartment
                                     else -> Icons.Rounded.Search

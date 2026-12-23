@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Dangerous
@@ -664,7 +664,7 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (objectResult.poweredByAi) Icons.Rounded.AutoAwesome else Icons.Rounded.Category,
+                    imageVector = if (objectResult.poweredByAi) Icons.Rounded.Psychology else Icons.Rounded.Category,
                     contentDescription = null,
                     tint = if (objectResult.poweredByAi) AccentEmerald else AccentCyan,
                     modifier = Modifier.size(16.dp)
@@ -762,7 +762,7 @@ private fun ObjectResultContent(objectResult: ObjectAnalysisResult?) {
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = Icons.Rounded.Category,
                         contentDescription = null,
                         tint = AccentCyan,
                         modifier = Modifier.size(12.dp)

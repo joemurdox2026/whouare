@@ -22,11 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -50,7 +50,6 @@ import com.whouare.app.ui.theme.AccentCyan
 import com.whouare.app.ui.theme.AccentEmerald
 import com.whouare.app.ui.theme.BgDark
 import com.whouare.app.ui.theme.SurfaceDark
-import com.whouare.app.ui.theme.SurfaceElevated
 import com.whouare.app.ui.theme.TextPrimary
 import com.whouare.app.ui.theme.TextSecondary
 import com.whouare.app.ui.theme.WarningAmber
@@ -59,7 +58,6 @@ private data class HomeMenuItem(
     val mode: CaptureMode,
     val title: String,
     val subtitle: String,
-    val badge: String?,
     val icon: ImageVector,
     val accentColor: Color
 )
@@ -73,7 +71,6 @@ private val homeMenuItems = listOf(
         mode = CaptureMode.PRODUCT,
         title = "Product",
         subtitle = "Scan items, books & barcodes",
-        badge = "Lens",
         icon = Icons.Rounded.Search,
         accentColor = AccentCyan
     ),
@@ -81,15 +78,13 @@ private val homeMenuItems = listOf(
         mode = CaptureMode.ASK_ME,
         title = "Ask Me",
         subtitle = "Scan & solve any question",
-        badge = "AI",
-        icon = Icons.Rounded.AutoAwesome,
+        icon = Icons.Rounded.School,
         accentColor = AccentViolet
     ),
     HomeMenuItem(
         mode = CaptureMode.QRIS,
         title = "QRIS & QR",
         subtitle = "Verify safety & phishing risk",
-        badge = "Safe",
         icon = Icons.Rounded.QrCodeScanner,
         accentColor = AccentEmerald
     ),
@@ -97,7 +92,6 @@ private val homeMenuItems = listOf(
         mode = CaptureMode.FACE,
         title = "Face Scan",
         subtitle = "Age, gender & mood detection",
-        badge = "Offline",
         icon = Icons.Rounded.Face,
         accentColor = WarningAmber
     ),
@@ -105,7 +99,6 @@ private val homeMenuItems = listOf(
         mode = CaptureMode.CODE,
         title = "Code & SQL",
         subtitle = "Debug queries & source code",
-        badge = "AI",
         icon = Icons.Rounded.Code,
         accentColor = AccentSky
     ),
@@ -113,7 +106,6 @@ private val homeMenuItems = listOf(
         mode = CaptureMode.BUILDING,
         title = "Building",
         subtitle = "Identify places & landmarks",
-        badge = "GPS",
         icon = Icons.Rounded.Apartment,
         accentColor = AccentRose
     )
@@ -223,7 +215,7 @@ fun HomeScreen(
                         .background(SurfaceDark.copy(alpha = 0.8f))
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = Icons.Rounded.CenterFocusStrong,
                         contentDescription = null,
                         tint = AccentCyan,
                         modifier = Modifier.size(20.dp)
@@ -237,11 +229,7 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (hasApiKey) {
-                            "AI Vision is ready. Select any tool below to start."
-                        } else {
-                            "Tap a tool to start. Set API key in Settings for AI features."
-                        },
+                        text = "Tap a tool to start.",
                         color = TextSecondary,
                         fontSize = 12.sp,
                         lineHeight = 16.sp
@@ -270,32 +258,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // Privacy Footer
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 20.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(SurfaceDark.copy(alpha = 0.72f))
-                .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                tint = AccentEmerald,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = "Zero-storage • Face scan 100% offline • API key encrypted",
-                color = TextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
     }
 }
 
@@ -319,43 +281,24 @@ private fun HomeMenuCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(item.accentColor.copy(alpha = 0.16f))
+                .border(
+                    width = 1.dp,
+                    color = item.accentColor.copy(alpha = 0.30f),
+                    shape = RoundedCornerShape(14.dp)
+                )
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(item.accentColor.copy(alpha = 0.16f))
-                    .border(
-                        width = 1.dp,
-                        color = item.accentColor.copy(alpha = 0.30f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = item.title,
-                    tint = item.accentColor,
-                    modifier = Modifier.size(23.dp)
-                )
-            }
-
-            item.badge?.let { badge ->
-                Text(
-                    text = badge,
-                    color = item.accentColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(SurfaceElevated)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
+            Icon(
+                imageVector = item.icon,
+                contentDescription = item.title,
+                tint = item.accentColor,
+                modifier = Modifier.size(23.dp)
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
