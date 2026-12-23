@@ -55,13 +55,13 @@ app/src/main/java/com/whouare/app/
 ```
 
 ## Cara Install Langsung di HP (Tanpa Android Studio)
-Proyek ini sudah dilengkapi **GitHub Actions** ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)) yang otomatis menjalankan unit test dan mem-build file **`app-debug.apk`** setiap ada perubahan di branch `main`.
+Proyek ini sudah dilengkapi **GitHub Actions** ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)) yang otomatis menjalankan unit test dan mem-build file **`whouare.apk`** (dan artifact **`whouare.zip`**) setiap ada perubahan di branch `main`.
 
 1. Buka halaman **Releases** di browser HP Anda:
    https://github.com/joemurdox2026/whouare/releases
-2. Unduh file **`app-debug.apk`** dari rilis terbaru (`latest-debug`).
+2. Unduh file **`whouare.apk`** dari rilis terbaru (`latest-debug`).
 3. Buka file APK tersebut di HP Android, lalu izinkan **"Install dari sumber tidak dikenal"** bila diminta.
-4. Setelah terpasang, izinkan akses **Kamera** — aplikasi langsung bisa dipakai **100% offline** tanpa menyimpan data.
+4. Setelah terpasang, izinkan akses **Kamera** — pemindaian wajah, benda, dan QRIS langsung berjalan **offline** tanpa menyimpan data.
 
 ## Build Lokal (Opsional)
 Jika ingin mem-build secara lokal (JDK 17, Android SDK 35, Gradle 8.8):
