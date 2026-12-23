@@ -31,6 +31,7 @@ class QrisParserTest {
         assertTrue(info.isQris)
         assertEquals(QrisSafetyLevel.SAFE, info.safetyLevel)
         assertEquals(true, info.crcValid)
+        assertTrue(info.riskScore < 25)
         assertEquals("Statis", info.qrType)
         assertEquals("IDR (Rupiah)", info.currency)
         assertEquals("ID", info.countryCode)
@@ -56,6 +57,24 @@ class QrisParserTest {
         assertTrue(info.isQris)
         assertEquals(false, info.crcValid)
         assertEquals(QrisSafetyLevel.DANGEROUS, info.safetyLevel)
+        assertTrue(info.riskScore >= 60)
+    }
+
+    @Test
+    fun `flags QRIS with suspicious merchant name or embedded URL`() {
+        val payload = buildSignedQris(
+            "000201" +
+                "010211" +
+                "51440014ID.CO.QRIS.WWW0215ID10200300400560303UMI" +
+                "5303360" +
+                "5802ID" +
+                "5922DANA KAGET bit.ly/hack" +
+                "6007JAKARTA"
+        )
+
+        val info = QrisParser.parse(payload)
+        assertEquals(QrisSafetyLevel.DANGEROUS, info.safetyLevel)
+        assertTrue(info.riskScore >= 60)
     }
 
     @Test
@@ -82,6 +101,7 @@ class QrisParserTest {
         val info = QrisParser.parse("https://example.com/undangan-nikah.apk")
         assertFalse(info.isQris)
         assertEquals(QrisSafetyLevel.DANGEROUS, info.safetyLevel)
+        assertTrue(info.riskScore >= 60)
     }
 
     @Test
@@ -89,5 +109,38 @@ class QrisParserTest {
         val info = QrisParser.parse("https://bit.ly/promo-random")
         assertFalse(info.isQris)
         assertEquals(QrisSafetyLevel.CAUTION, info.safetyLevel)
+        assertTrue(QrisParser.isShortenerUrl("https://bit.ly/promo-random"))
+    }
+
+    @Test
+    fun `classifies intent and javascript URI schemes as DANGEROUS`() {
+        assertEquals(QrisSafetyLevel.DANGEROUS, QrisParser.parse("javascript:alert(1)").safetyLevel)
+        assertEquals(QrisSafetyLevel.DANGEROUS, QrisParser.parse("intent://evil.app/#Intent;end").safetyLevel)
+    }
+
+    @Test
+    fun `detects direct IP address, @ spoofing, and bank impersonation phishing URLs`() {
+        assertEquals(QrisSafetyLevel.DANGEROUS, QrisParser.parse("http://103.10.10.1/login").safetyLevel)
+        assertEquals(QrisSafetyLevel.DANGEROUS, QrisParser.parse("https://bca.co.id@evil.xyz/verify").safetyLevel)
+        assertEquals(QrisSafetyLevel.DANGEROUS, QrisParser.parse("https://bca-verifikasi-akun.xyz/login").safetyLevel)
+    }
+
+    @Test
+    fun `parses QrisSecurityAiClient JSON output cleanly`() {
+        val json = """
+            ```json
+            {
+              "tingkat": "BERBAHAYA",
+              "skor_risiko": 92,
+              "ringkasan": "Domain meniru bank resmi dan meminta verifikasi akun.",
+              "indikator": ["Domain .xyz tidak resmi", "Kata kunci login"],
+              "saran": "Jangan buka tautan ini."
+            }
+            ```
+        """.trimIndent()
+        val parsed = QrisSecurityAiClient.parseAiSecurityJson(json)
+        assertEquals(QrisSafetyLevel.DANGEROUS, parsed.level)
+        assertEquals(92, parsed.score)
+        assertEquals(2, parsed.indicators.size)
     }
 }

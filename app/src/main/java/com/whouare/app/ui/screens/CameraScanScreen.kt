@@ -89,8 +89,11 @@ import com.whouare.app.ml.ObjectAnalysisResult
 import com.whouare.app.ml.ObjectSearchClient
 import com.whouare.app.ml.ObjectSearchResponse
 import com.whouare.app.ml.ProductCapturePayload
+import com.whouare.app.ml.QrisAiAnalysis
 import com.whouare.app.ml.QrisInfo
 import com.whouare.app.ml.QrisParser
+import com.whouare.app.ml.QrisSafetyLevel
+import com.whouare.app.ml.QrisSecurityAiClient
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
 import com.whouare.app.ml.SecureKeyStore
@@ -220,6 +223,92 @@ private fun ActiveCameraContent() {
         }
     }
 
+    fun runDeepQrisSecurityCheck(initial: QrisInfo) {
+        val shouldResolve = !initial.isQris && QrisParser.isShortenerUrl(initial.rawPayload)
+        val key = currentApiKey.trim()
+        if (!shouldResolve && key.isEmpty()) return
+
+        if (key.isNotEmpty()) {
+            analysisResult = analysisResult.copy(
+                qrisInfo = initial.copy(
+                    aiAnalysis = QrisAiAnalysis(
+                        level = initial.safetyLevel,
+                        score = initial.riskScore,
+                        summary = "",
+                        isLoading = true
+                    )
+                )
+            )
+        }
+
+        coroutineScope.launch {
+            var enriched = initial
+
+            // 1. Jika short URL, buka tujuan aslinya via HTTP HEAD tanpa mengikuti redirect / download body
+            if (shouldResolve) {
+                val resolved = withContext(Dispatchers.IO) {
+                    QrisSecurityAiClient.resolveShortUrl(initial.rawPayload)
+                }
+                if (!resolved.isNullOrBlank()) {
+                    val destCheck = QrisParser.parse(resolved)
+                    val combinedScore = maxOf(initial.riskScore, destCheck.riskScore)
+                    val combinedLevel = when {
+                        combinedScore >= 60 -> QrisSafetyLevel.DANGEROUS
+                        combinedScore >= 25 -> QrisSafetyLevel.CAUTION
+                        else -> initial.safetyLevel
+                    }
+                    val combinedReasons = (initial.safetyReasons + destCheck.safetyReasons).distinct()
+                    enriched = initial.copy(
+                        safetyLevel = combinedLevel,
+                        riskScore = combinedScore,
+                        safetyReasons = combinedReasons,
+                        recommendations = if (destCheck.riskScore > initial.riskScore) {
+                            destCheck.recommendations
+                        } else initial.recommendations,
+                        resolvedUrl = resolved
+                    )
+                    analysisResult = analysisResult.copy(
+                        qrisInfo = enriched.copy(
+                            aiAnalysis = if (key.isNotEmpty()) {
+                                QrisAiAnalysis(
+                                    level = enriched.safetyLevel,
+                                    score = enriched.riskScore,
+                                    summary = "",
+                                    isLoading = true
+                                )
+                            } else null
+                        )
+                    )
+                }
+            }
+
+            // 2. Audit keamanan AI untuk payload teks QR/QRIS (tidak pernah mengirim foto)
+            if (key.isNotEmpty()) {
+                val aiResult = withContext(Dispatchers.IO) {
+                    QrisSecurityAiClient.analyzeQrSecurity(enriched, key, currentModel)
+                }
+                val finalAi = aiResult.getOrNull()
+                val finalLevel = if (finalAi != null && finalAi.level == QrisSafetyLevel.DANGEROUS) {
+                    QrisSafetyLevel.DANGEROUS
+                } else {
+                    enriched.safetyLevel
+                }
+                val finalScore = if (finalAi != null) {
+                    maxOf(enriched.riskScore, finalAi.score)
+                } else {
+                    enriched.riskScore
+                }
+                analysisResult = analysisResult.copy(
+                    qrisInfo = enriched.copy(
+                        safetyLevel = finalLevel,
+                        riskScore = finalScore,
+                        aiAnalysis = finalAi
+                    )
+                )
+            }
+        }
+    }
+
     fun processProductCapture(payload: ProductCapturePayload) {
         // Jika QRIS terdeteksi saat di mode Produk, langsung alihkan ke tampilan QRIS offline
         if (payload.detectedQrPayload != null) {
@@ -234,6 +323,7 @@ private fun ActiveCameraContent() {
             )
             isScanning = false
             isLensAnalyzing = false
+            runDeepQrisSecurityCheck(qrisInfo)
             return
         }
 
@@ -314,6 +404,9 @@ private fun ActiveCameraContent() {
                     analysisResult = updated
                     if (updated.isLocked) {
                         isScanning = false
+                        if (updated.mode == ScanMode.QRIS && updated.qrisInfo != null) {
+                            runDeepQrisSecurityCheck(updated.qrisInfo)
+                        }
                     }
                 }
             }

@@ -331,36 +331,53 @@ private fun QrisResultContent(qris: QrisInfo?) {
         QrisSafetyLevel.INFO -> AccentCyan to Icons.Rounded.Info
     }
 
-    // Badge klasifikasi keamanan QRIS
-    Row(
+    // Badge klasifikasi keamanan + skor risiko (0-100)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(badgeColor.copy(alpha = 0.16f))
             .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
-            imageVector = badgeIcon,
-            contentDescription = qris.safetyLevel.label,
-            tint = badgeColor,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-            Text(
-                text = "Klasifikasi Keamanan",
-                color = TextSecondary,
-                fontSize = 11.sp
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = badgeIcon,
+                contentDescription = qris.safetyLevel.label,
+                tint = badgeColor,
+                modifier = Modifier.size(22.dp)
             )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Klasifikasi Keamanan",
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
+                Text(
+                    text = qris.safetyLevel.label,
+                    color = badgeColor,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Text(
-                text = qris.safetyLevel.label,
+                text = "Risiko ${qris.riskScore}/100",
                 color = badgeColor,
-                fontSize = 15.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
         }
+        LinearProgressIndicator(
+            progress = { (qris.riskScore / 100f).coerceIn(0.03f, 1f) },
+            color = badgeColor,
+            trackColor = Color.Black.copy(alpha = 0.35f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(50))
+        )
     }
 
     Spacer(modifier = Modifier.height(10.dp))
@@ -390,36 +407,36 @@ private fun QrisResultContent(qris: QrisInfo?) {
             }
         }
     } else {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(SurfaceElevated)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Column {
-                Text(
-                    text = "Isi QR",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = qris.rawPayload,
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            qris.detectedUrlHost?.let { MetaRow("Domain", it) }
+            qris.resolvedUrl?.let { MetaRow("Tujuan Asli", it) }
+            Text(
+                text = "Isi QR",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = qris.rawPayload,
+                color = TextPrimary,
+                fontSize = 12.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 
     if (qris.safetyReasons.isNotEmpty()) {
         Spacer(modifier = Modifier.height(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            qris.safetyReasons.take(4).forEach { reason ->
+            qris.safetyReasons.take(5).forEach { reason ->
                 Text(
                     text = "• $reason",
                     color = TextSecondary,
@@ -430,15 +447,103 @@ private fun QrisResultContent(qris: QrisInfo?) {
         }
     }
 
-    if (qris.isQris) {
+    // Analisis keamanan lanjutan dari AI (hanya mengirim teks QR/QRIS)
+    val ai = qris.aiAnalysis
+    if (ai != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(SurfaceElevated)
+                .border(
+                    width = 1.dp,
+                    color = when {
+                        ai.isLoading -> AccentCyan.copy(alpha = 0.35f)
+                        ai.level == QrisSafetyLevel.DANGEROUS -> DangerRed.copy(alpha = 0.5f)
+                        ai.level == QrisSafetyLevel.CAUTION -> WarningAmber.copy(alpha = 0.45f)
+                        else -> AccentEmerald.copy(alpha = 0.4f)
+                    },
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (ai.isLoading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = AccentCyan,
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = "Memeriksa potensi penipuan & phishing dengan AI...",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            } else {
+                val aiColor = when (ai.level) {
+                    QrisSafetyLevel.DANGEROUS -> DangerRed
+                    QrisSafetyLevel.CAUTION -> WarningAmber
+                    else -> AccentEmerald
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "✨ Audit AI: ${ai.level.label}",
+                        color = aiColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${ai.score}/100",
+                        color = aiColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = ai.summary,
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+                ai.advice?.let {
+                    Text(
+                        text = "Saran: $it",
+                        color = AccentCyan,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
+        }
+    }
+
+    if (qris.recommendations.isNotEmpty()) {
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Selalu cocokkan nama merchant & nominal di aplikasi bank/e-wallet sebelum membayar.",
-            color = WarningAmber.copy(alpha = 0.85f),
+            text = "Tips Aman: ${qris.recommendations.first()}",
+            color = if (qris.safetyLevel == QrisSafetyLevel.DANGEROUS) DangerRed else WarningAmber.copy(alpha = 0.9f),
             fontSize = 10.sp,
-            lineHeight = 13.sp
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium
         )
     }
+
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "Proteksi aktif: tautan pada QR tidak pernah dibuka otomatis oleh aplikasi.",
+        color = TextSecondary,
+        fontSize = 10.sp
+    )
 }
 
 @Composable

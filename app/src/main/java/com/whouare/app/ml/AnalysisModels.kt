@@ -31,13 +31,27 @@ enum class QrisSafetyLevel(val label: String) {
 }
 
 /**
+ * Hasil pemeriksaan keamanan tambahan dari AI untuk payload teks QR/QRIS saja.
+ */
+data class QrisAiAnalysis(
+    val level: QrisSafetyLevel,
+    val score: Int,
+    val summary: String,
+    val indicators: List<String> = emptyList(),
+    val advice: String? = null,
+    val isLoading: Boolean = false
+)
+
+/**
  * Detail lengkap hasil parsing QRIS (standar EMVCo TLV) atau QR umum.
  */
 data class QrisInfo(
     val rawPayload: String,
     val isQris: Boolean,
     val safetyLevel: QrisSafetyLevel,
+    val riskScore: Int = 0, // 0 (sangat aman) .. 100 (sangat berbahaya)
     val safetyReasons: List<String> = emptyList(),
+    val recommendations: List<String> = emptyList(),
     val merchantName: String? = null,
     val merchantCity: String? = null,
     val nmid: String? = null,
@@ -52,7 +66,10 @@ data class QrisInfo(
     val crcValue: String? = null,
     val billNumber: String? = null,
     val terminalId: String? = null,
-    val providerHint: String? = null
+    val providerHint: String? = null,
+    val detectedUrlHost: String? = null,
+    val resolvedUrl: String? = null,
+    val aiAnalysis: QrisAiAnalysis? = null
 )
 
 /**
