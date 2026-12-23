@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Pemindaian kamera & QRIS tetap 100% offline.
-         Izin INTERNET hanya digunakan saat pengguna menekan tombol Search untuk objek bukan manusia. -->
+    <!-- Pemindaian kamera & wajah tetap 100% offline.
+         Izin INTERNET untuk Vision AI / Search / QRIS / OpenStreetMap.
+         Izin lokasi HANYA dibaca saat tombol jepret ditekan di tab Gedung (tidak disimpan). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />

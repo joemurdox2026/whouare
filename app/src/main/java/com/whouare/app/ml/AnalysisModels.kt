@@ -7,7 +7,8 @@ enum class CaptureMode(val label: String) {
     PRODUCT("Produk"),
     QRIS("QRIS"),
     FACE("Wajah"),
-    CODE("Kode")
+    CODE("Kode"),
+    BUILDING("Gedung")
 }
 
 /**

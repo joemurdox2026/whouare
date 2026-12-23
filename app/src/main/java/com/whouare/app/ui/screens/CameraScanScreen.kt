@@ -18,6 +18,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +32,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Code
@@ -81,12 +84,15 @@ import androidx.core.content.ContextCompat
 import com.whouare.app.R
 import com.whouare.app.ml.BarcodeProductClient
 import com.whouare.app.ml.BarcodeProductInfo
+import com.whouare.app.ml.BuildingAnalysisResult
+import com.whouare.app.ml.BuildingLookupClient
 import com.whouare.app.ml.CaptureMode
 import com.whouare.app.ml.CodeAnalysisResult
 import com.whouare.app.ml.CodeAnalyzerClient
 import com.whouare.app.ml.FaceAnalysisResult
 import com.whouare.app.ml.FaceAnalyzer
 import com.whouare.app.ml.GeminiVisionClient
+import com.whouare.app.ml.LocationHelper
 import com.whouare.app.ml.ObjectAnalysisResult
 import com.whouare.app.ml.ObjectSearchClient
 import com.whouare.app.ml.ObjectSearchResponse
@@ -99,6 +105,7 @@ import com.whouare.app.ml.QrisSecurityAiClient
 import com.whouare.app.ml.ResultStabilizer
 import com.whouare.app.ml.ScanMode
 import com.whouare.app.ml.SecureKeyStore
+import com.whouare.app.ui.components.BuildingResultSheet
 import com.whouare.app.ui.components.CodeResultSheet
 import com.whouare.app.ui.components.FaceOverlay
 import com.whouare.app.ui.components.LensChatMessage
@@ -172,9 +179,10 @@ private fun ActiveCameraContent() {
     var isScanning by remember { mutableStateOf(false) }
     var analysisResult by remember { mutableStateOf(FaceAnalysisResult()) }
 
-    // State untuk mode Produk (Google Lens bottom sheet) & Kode (SQL/Code debugger)
+    // State untuk mode Produk, Kode (SQL/Code), & Gedung (GPS + OpenStreetMap + AI)
     var showLensSheet by remember { mutableStateOf(false) }
     var showCodeSheet by remember { mutableStateOf(false) }
+    var showBuildingSheet by remember { mutableStateOf(false) }
     var isLensAnalyzing by remember { mutableStateOf(false) }
     var lensPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var lensJpegBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -184,8 +192,15 @@ private fun ActiveCameraContent() {
     var isLoadingWiki by remember { mutableStateOf(false) }
     var codeResult by remember { mutableStateOf<CodeAnalysisResult?>(null) }
     var codeError by remember { mutableStateOf<String?>(null) }
+    var buildingResult by remember { mutableStateOf<BuildingAnalysisResult?>(null) }
     var lensChatMessages by remember { mutableStateOf<List<LensChatMessage>>(emptyList()) }
     var isAskingAi by remember { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        // Izin diproses; pengguna dapat langsung mengetuk tombol jepret Gedung
+    }
 
     val stabilizer = remember { ResultStabilizer() }
     val currentCaptureMode by rememberUpdatedState(captureMode)
@@ -212,12 +227,14 @@ private fun ActiveCameraContent() {
         lensWikiResponse = null
         codeResult = null
         codeError = null
+        buildingResult = null
         isLoadingWiki = false
         lensChatMessages = emptyList()
         isAskingAi = false
         isLensAnalyzing = false
         showLensSheet = false
         showCodeSheet = false
+        showBuildingSheet = false
     }
 
     fun loadWikiSummary(query: String) {
@@ -319,6 +336,33 @@ private fun ActiveCameraContent() {
     }
 
     fun processProductCapture(payload: ProductCapturePayload) {
+        // Cabang khusus untuk mode Gedung / Landmark (GPS + OpenStreetMap + Vision AI)
+        if (currentCaptureMode == CaptureMode.BUILDING) {
+            lensPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+            lensPreviewBitmap = payload.previewBitmap
+            lensJpegBytes = payload.jpegBytes
+            buildingResult = null
+            lensChatMessages = emptyList()
+            showBuildingSheet = true
+            isLensAnalyzing = true
+
+            val loc = LocationHelper.getBestLastKnownLocation(context)
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    BuildingLookupClient.analyzeBuilding(
+                        jpegBytes = payload.jpegBytes,
+                        latitude = loc?.latitude,
+                        longitude = loc?.longitude,
+                        apiKey = currentApiKey,
+                        model = currentModel
+                    )
+                }
+                buildingResult = result
+                isLensAnalyzing = false
+            }
+            return
+        }
+
         // Cabang khusus untuk mode Kode / SQL Debugger
         if (currentCaptureMode == CaptureMode.CODE) {
             lensPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
@@ -533,8 +577,8 @@ private fun ActiveCameraContent() {
             } else null,
             captureMode = captureMode,
             isScanning = isScanning || isLensAnalyzing,
-            isLocked = (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.CODE && analysisResult.isLocked) ||
-                ((showLensSheet || showCodeSheet) && !isLensAnalyzing),
+            isLocked = (captureMode != CaptureMode.PRODUCT && captureMode != CaptureMode.CODE && captureMode != CaptureMode.BUILDING && analysisResult.isLocked) ||
+                ((showLensSheet || showCodeSheet || showBuildingSheet) && !isLensAnalyzing),
             color = if (analysisResult.isLocked) AccentEmerald else AccentCyan
         )
 
@@ -606,8 +650,51 @@ private fun ActiveCameraContent() {
             }
         }
 
-        // Bottom Area: CodeResultSheet / LensResultSheet ATAU Kontrol Kamera & Kartu QRIS/Wajah
-        if (showCodeSheet) {
+        // Bottom Area: BuildingResultSheet / CodeResultSheet / LensResultSheet ATAU Kontrol Kamera & Kartu QRIS/Wajah
+        if (showBuildingSheet) {
+            BuildingResultSheet(
+                snapshotBitmap = lensPreviewBitmap,
+                isAnalyzing = isLensAnalyzing,
+                buildingResult = buildingResult,
+                hasApiKey = geminiApiKey.isNotBlank(),
+                chatMessages = lensChatMessages,
+                isAskingAi = isAskingAi,
+                onCopy = {
+                    val b = buildingResult ?: return@BuildingResultSheet
+                    val text = buildString {
+                        appendLine("Gedung: ${b.buildingName}")
+                        b.buildingType?.let { appendLine("Jenis: $it") }
+                        b.address?.let { appendLine("Alamat: $it") }
+                        if (b.latitude != null && b.longitude != null) {
+                            appendLine("Koordinat: ${b.latitude}, ${b.longitude}")
+                        }
+                        b.description?.let { appendLine("Deskripsi: $it") }
+                    }.trim()
+                    copyToClipboard(context, "Lokasi Gedung", text)
+                },
+                onAskQuestion = { question ->
+                    val jpeg = lensJpegBytes
+                    val key = currentApiKey.trim()
+                    if (jpeg == null || key.isEmpty()) return@BuildingResultSheet
+                    isAskingAi = true
+                    coroutineScope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            GeminiVisionClient.askFollowUpAboutImage(jpeg, question, key, currentModel)
+                        }
+                        val msg = res.fold(
+                            onSuccess = { LensChatMessage(question, it, isError = false) },
+                            onFailure = { LensChatMessage(question, "Gagal: ${it.message}", isError = true) }
+                        )
+                        lensChatMessages = lensChatMessages + msg
+                        isAskingAi = false
+                    }
+                },
+                onDismiss = { clearLensSnapshot() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
+        } else if (showCodeSheet) {
             CodeResultSheet(
                 snapshotBitmap = lensPreviewBitmap,
                 isAnalyzing = isLensAnalyzing,
@@ -720,12 +807,13 @@ private fun ActiveCameraContent() {
                     )
                 }
 
-                // Selector Mode ala Google Lens: Produk | QRIS | Wajah | Kode
+                // Selector Mode ala Google Lens (scrollable): Produk | QRIS | Wajah | Kode | Gedung
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(SurfaceDark.copy(alpha = 0.85f))
                         .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+                        .horizontalScroll(rememberScrollState())
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -736,6 +824,7 @@ private fun ActiveCameraContent() {
                             CaptureMode.QRIS -> Icons.Rounded.QrCodeScanner
                             CaptureMode.FACE -> Icons.Rounded.Face
                             CaptureMode.CODE -> Icons.Rounded.Code
+                            CaptureMode.BUILDING -> Icons.Rounded.Apartment
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -748,6 +837,14 @@ private fun ActiveCameraContent() {
                                     stabilizer.reset()
                                     analysisResult = FaceAnalysisResult()
                                     clearLensSnapshot()
+                                    if (mode == CaptureMode.BUILDING && !LocationHelper.hasLocationPermission(context)) {
+                                        locationPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
                                 }
                                 .padding(horizontal = 11.dp, vertical = 8.dp)
                         ) {
@@ -768,8 +865,12 @@ private fun ActiveCameraContent() {
                     }
                 }
 
-                // Tombol utama: Shutter bundar (Produk / Kode) atau Start/Stop (QRIS / Wajah)
-                if (captureMode == CaptureMode.PRODUCT || captureMode == CaptureMode.CODE) {
+                // Tombol utama: Shutter bundar (Produk / Kode / Gedung) atau Start/Stop (QRIS / Wajah)
+                val isShutterMode = captureMode == CaptureMode.PRODUCT ||
+                    captureMode == CaptureMode.CODE ||
+                    captureMode == CaptureMode.BUILDING
+
+                if (isShutterMode) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -792,8 +893,16 @@ private fun ActiveCameraContent() {
                             )
                         } else {
                             Icon(
-                                imageVector = if (captureMode == CaptureMode.CODE) Icons.Rounded.Code else Icons.Rounded.Search,
-                                contentDescription = if (captureMode == CaptureMode.CODE) "Jepret & Analisis Kode" else "Jepret & Cari Produk",
+                                imageVector = when (captureMode) {
+                                    CaptureMode.CODE -> Icons.Rounded.Code
+                                    CaptureMode.BUILDING -> Icons.Rounded.Apartment
+                                    else -> Icons.Rounded.Search
+                                },
+                                contentDescription = when (captureMode) {
+                                    CaptureMode.CODE -> "Jepret & Analisis Kode"
+                                    CaptureMode.BUILDING -> "Jepret & Identifikasi Gedung"
+                                    else -> "Jepret & Cari Produk"
+                                },
                                 tint = BgDark,
                                 modifier = Modifier.size(28.dp)
                             )

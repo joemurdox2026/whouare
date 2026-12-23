@@ -143,10 +143,12 @@ fun FaceOverlay(
                 isLocked -> "Hasil siap — ketuk Scan Lagi untuk memindai objek baru"
                 isScanning && captureMode == CaptureMode.PRODUCT -> "Menganalisis objek di kotak siku..."
                 isScanning && captureMode == CaptureMode.CODE -> "Menganalisis query SQL / kode..."
+                isScanning && captureMode == CaptureMode.BUILDING -> "Mengidentifikasi gedung & lokasi..."
                 isScanning && captureMode == CaptureMode.QRIS -> "Memindai kode QRIS..."
                 isScanning && captureMode == CaptureMode.FACE -> "Mendeteksi wajah (100% offline)..."
                 captureMode == CaptureMode.PRODUCT -> "Arahkan produk ke kotak, lalu ketuk tombol jepret"
                 captureMode == CaptureMode.CODE -> "Arahkan query SQL / kode ke kotak, lalu ketuk jepret"
+                captureMode == CaptureMode.BUILDING -> "Arahkan ke gedung / papan nama, lalu ketuk jepret"
                 captureMode == CaptureMode.QRIS -> "Arahkan kode QRIS ke dalam kotak"
                 else -> "Arahkan wajah ke kotak (100% offline)"
             }
